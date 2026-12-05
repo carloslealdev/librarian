@@ -66,6 +66,8 @@ class BookRepository(
 
 internal fun BookEntity.toUiModel(): Book = Book(
     id = id,
+    // The readers open the file through this URI, so it must survive the entity -> model mapping.
+    uri = uri,
     title = title,
     author = author,
     language = language,

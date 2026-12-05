@@ -12,4 +12,5 @@
     <string name="rescan">Scan folder for changes</string>
     <string name="choose_folder">Choose library folder</string>
     <string name="choose_folder_explanation">Choose the folder that contains your EPUB and PDF files. Everything stays on this device.</string>
+    <string name="pdf_reader_unreadable">This PDF could not be opened. The file may be damaged, or access to its folder was revoked.</string>
 </resources>

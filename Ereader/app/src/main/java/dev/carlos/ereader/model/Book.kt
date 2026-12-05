@@ -14,6 +14,11 @@ enum class BookFormat { EPUB, PDF }
  */
 data class Book(
     val id: String,
+    /**
+     * Persisted SAF content URI of the file on device. The readers open it through the
+     * ContentResolver (M3: PDF, M4: EPUB); empty for the M1 mock data.
+     */
+    val uri: String = "",
     val title: String,
     val author: String,
     val language: String,

@@ -15,8 +15,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.data.FolderPreferences
+import dev.carlos.ereader.model.BookFormat
 import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
+import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
 import kotlinx.coroutines.launch
 
@@ -77,10 +79,19 @@ fun EreaderNavHost() {
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getString(Routes.ARG_BOOK_ID)
             val state by libraryViewModel.uiState.collectAsState()
-            ReaderScreen(
-                book = state.books.find { it.id == bookId },
-                onBack = { navController.popBackStack() },
-            )
+            val book = state.books.find { it.id == bookId }
+            // M3: PDF books get the real reader; EPUB keeps the stub until M4 ships its renderer.
+            when (book?.format) {
+                BookFormat.PDF -> PdfReaderScreen(
+                    book = book,
+                    onBack = { navController.popBackStack() },
+                )
+
+                else -> ReaderScreen(
+                    book = book,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
     }
 }

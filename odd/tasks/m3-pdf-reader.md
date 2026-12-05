@@ -24,7 +24,7 @@ Spanish. User is learning Android as we build — every decision must be explain
 ## Tasks
 
 - **T1** — Room v2: `lastPage` column + real migration (schema export v2) + rescan merge that
-  preserves reading state (S2, S4) — route: worker — commit: pending — **Risk: item 1 (DB
+  preserves reading state (S2, S4) — route: worker — commit: 59f2889 — **Risk: item 1 (DB
   migration) → independent verification required**
 - **T2** — PdfReaderScreen: paged rendering with PdfRenderer + bitmap cache (S1) — route: worker — commit: pending
 - **T3** — Zoom + pan gestures on the rendered page (S1) — route: inline/worker — commit: pending
@@ -48,3 +48,11 @@ Spanish. User is learning Android as we build — every decision must be explain
   schema export v2 committed for review.
 - **L4** (2026-12-05): Scope split note: the `keep screen on` option of R17 lands in M6 with the
   reading settings (font/theme/brightness, R14), not in M3. Immersive full-screen is M3 (S3).
+- **L5** (2026-12-05): T1 done (worker) + independent verification PASS (5/5 items: exact SQL,
+  schema export vs entity, merge contract pinned by tests, Room bytecode migrate-path, no runtime
+  failure vectors). Evidence: SQL probe kept 4/4 rows byte-identical through the ALTER. 35/35 JVM
+  tests green (3 migration-contract tripwires added by parent — one initially failed on a wrong
+  assumption: `@Database` is not RUNTIME-retained, so the test records execSQL via Proxy instead).
+  Known gap left to T5: no instrumented MigrationTestHelper run; T5 smoke opens the real v1 DB.
+  New follow-up (from verifier): `deleteMissing` uses `id NOT IN (:ids)` — 999-variable SQLite
+  limit at 1,000+ books (R26); fix with a chunked delete or a join.
