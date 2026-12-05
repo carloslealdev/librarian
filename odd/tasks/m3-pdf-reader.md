@@ -1,0 +1,50 @@
+# M3 — PDF reader: pagination, zoom/pan, resume, immersive
+
+Milestone M3 of the Android e-reader (PRD v1.0, docs/PRD.md). Turns the reader stub into a real
+PDF reader using the framework PdfRenderer (decision D3). Artifacts in English, conversation in
+Spanish. User is learning Android as we build — every decision must be explained.
+
+## Specs
+
+- **S1** — PDF rendering with zoom and page navigation. Source: PRD R12 verbatim: `PDF rendering:
+  zoom, pan, page navigation`.
+- **S2** — Exact resume. Source: PRD R13 verbatim: `Reading position persisted per book (reopen =
+  resume exactly)`. For PDF that means the last page (and scroll/zoom position within a page is
+  out of scope for v1 — page granularity is "exact enough" for a paged format; recorded in Log).
+- **S3** — Immersive reading. Source: PRD R17 verbatim: `Full-screen immersive mode; option "keep
+  screen on"` — v1 scope for M3: immersive full-screen while reading. The user-facing "keep screen
+  on" toggle lands with reading settings in M6 (Log L4).
+- **S4** — Reading state survives rescans. Source: M2 follow-up (odd/tasks/m2-saf-room.md Log L6)
+  verbatim: `rescan() replaces rows wholesale, so progressPercent/lastOpenedEpochDay/addedAtEpochDay
+  are reset per rescan ... must be merged per book once reading state exists`. That state now
+  exists (S2), so the merge is part of this milestone.
+- **S5** — Learning requirement (user instruction): every tool/architecture decision is explained
+  as development proceeds.
+
+## Tasks
+
+- **T1** — Room v2: `lastPage` column + real migration (schema export v2) + rescan merge that
+  preserves reading state (S2, S4) — route: worker — commit: pending — **Risk: item 1 (DB
+  migration) → independent verification required**
+- **T2** — PdfReaderScreen: paged rendering with PdfRenderer + bitmap cache (S1) — route: worker — commit: pending
+- **T3** — Zoom + pan gestures on the rendered page (S1) — route: inline/worker — commit: pending
+- **T4** — Resume on open + page-jump slider + immersive mode (S2, S3) — route: inline/worker — commit: pending
+- **T5** — Unit tests green + emulator smoke: migration preserves the existing 4-book DB (S1-S4) — route: inline — commit: pending
+
+## Log
+
+- **L1** (2026-12-05, original request, verbatim fragment as stored):
+  `Quiero desarrollar un lector de libros para android enfocado en formato epub y pdf`
+  `Pero hay ciertos puntos que quiero dejar claro para el proceso de desarrollo`
+  `1. Tengo conocimientos solamente de des...` (truncated in session memory). Milestones M0-M7
+  agreed; M3 = "PDF reader".
+- **L2** (2026-12-05): M2 complete (see odd/tasks/m2-saf-room.md): real library from SAF folder,
+  Room persistence, covers, 27/27 tests, smoke-verified with 4 real books on the Pixel 7 emulator.
+- **L3** (2026-12-05): Architectural decisions for M3 (S5): (a) page-granular resume for PDF — a
+  paged format resumes naturally at page level; pixel-precise resume is reflow-EPUB thinking (R13
+  is re-checked in M4 for EPUB); (b) rendered page bitmaps are cached in-memory (LruCache-like)
+  because PdfRenderer pages are expensive to rasterize and R26 demands smoothness at 1,000+ books;
+  (c) the Room v1→v2 migration is a plain `ALTER TABLE ... ADD COLUMN` — additive, no data rewrite,
+  schema export v2 committed for review.
+- **L4** (2026-12-05): Scope split note: the `keep screen on` option of R17 lands in M6 with the
+  reading settings (font/theme/brightness, R14), not in M3. Immersive full-screen is M3 (S3).

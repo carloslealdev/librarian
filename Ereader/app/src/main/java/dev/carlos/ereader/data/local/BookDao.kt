@@ -12,6 +12,15 @@ abstract class BookDao {
     @Query("SELECT * FROM books ORDER BY title COLLATE NOCASE ASC")
     abstract fun observeAll(): Flow<List<BookEntity>>
 
+    /**
+     * Every stored row, used only to preserve reading state across a rescan.
+     *
+     * Why the whole table and not `WHERE id IN (:ids)`: a large library would hit SQLite's
+     * 999 bound-variable limit, and the map lookup that follows is cheaper than chunking.
+     */
+    @Query("SELECT * FROM books")
+    abstract suspend fun allBooks(): List<BookEntity>
+
     @Upsert
     abstract suspend fun upsertAll(books: List<BookEntity>)
 
@@ -22,16 +31,22 @@ abstract class BookDao {
     abstract suspend fun clearAll()
 
     /**
-     * Atomically replaces the library with the scan result: found books are upserted,
-     * books whose files disappeared from the folder are removed. A transaction is
-     * required so readers never observe a half-updated library.
+     * Atomically replaces the library with the scan result: found books are upserted, books whose
+     * files disappeared from the folder are removed. A transaction is required so readers never
+     * observe a half-updated library.
+     *
+     * Reading state survives the replace (S4): rows that already exist with the same [BookEntity.id]
+     * are read first and merged by [mergeReadingState], so a rescan refreshes metadata without
+     * resetting progress, last-opened day, resume page or "added" day. The read and the write must
+     * live in the same transaction, otherwise a concurrent rescan could merge against a stale row.
      */
     @Transaction
     open suspend fun replaceAll(books: List<BookEntity>) {
         if (books.isEmpty()) {
             clearAll()
         } else {
-            upsertAll(books)
+            val existingById = allBooks().associateBy { it.id }
+            upsertAll(books.map { mergeReadingState(it, existingById[it.id]) })
             deleteMissing(books.map { it.id })
         }
     }

@@ -1,0 +1,143 @@
+package dev.carlos.ereader.data.local
+
+import dev.carlos.ereader.model.BookFormat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+/**
+ * JVM tests for the rescan merge (S4, PRD R13 backing S2).
+ *
+ * Why these cases: a rescan must never cost the user their place in a book. The scanner
+ * produces a brand-new row for every file it finds (fresh metadata, fresh "added" day), so
+ * the merge is the only thing standing between a rescan and lost reading state. The tests
+ * assert whole rows, not single fields, because a regression in *any* column is a user-visible
+ * bug: wrong metadata or reset progress.
+ */
+class ReadingStateMergeTest {
+
+    @Test
+    fun `new book keeps the scanned row untouched`() {
+        val scanned = scannedEntity(id = "new-book", addedAtEpochDay = 20_000L)
+
+        val merged = mergeReadingState(scanned, existing = null)
+
+        assertEquals(scanned, merged)
+        assertEquals(0, merged.progressPercent)
+        assertEquals(null, merged.lastOpenedEpochDay)
+        assertEquals(0, merged.lastPage)
+    }
+
+    @Test
+    fun `existing book keeps its reading state`() {
+        val scanned = scannedEntity(id = "known-book", addedAtEpochDay = 20_500L)
+        val existing = scannedEntity(id = "known-book", addedAtEpochDay = 19_000L).copy(
+            progressPercent = 42,
+            lastOpenedEpochDay = 20_400L,
+            lastPage = 17,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        // Reading state is the user's, not the scan's: it survives verbatim.
+        assertEquals(42, merged.progressPercent)
+        assertEquals(20_400L, merged.lastOpenedEpochDay)
+        assertEquals(17, merged.lastPage)
+        // "Added" means first seen, so a rescan must not pretend the book is new.
+        assertEquals(19_000L, merged.addedAtEpochDay)
+    }
+
+    @Test
+    fun `existing book takes its metadata from the scan`() {
+        val scanned = BookEntity(
+            id = "known-book",
+            uri = "content://tree/books/re-edited.pdf",
+            title = "Fixed Title",
+            author = "Real Author",
+            language = "en",
+            format = BookFormat.PDF.name,
+            fileSizeBytes = 2_048L,
+            coverPath = "/covers/known-book-v2.jpg",
+            addedAtEpochDay = 20_500L,
+        )
+        val existing = BookEntity(
+            id = "known-book",
+            uri = "content://tree/books/old-name.pdf",
+            title = "old-file-name",
+            author = "",
+            language = "",
+            format = BookFormat.PDF.name,
+            fileSizeBytes = 1_024L,
+            coverPath = "/covers/known-book.jpg",
+            progressPercent = 42,
+            lastOpenedEpochDay = 20_400L,
+            lastPage = 17,
+            supported = true,
+            addedAtEpochDay = 19_000L,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        // Everything the file itself says comes from the fresh scan (rename, resize, new cover).
+        assertEquals("content://tree/books/re-edited.pdf", merged.uri)
+        assertEquals("Fixed Title", merged.title)
+        assertEquals("Real Author", merged.author)
+        assertEquals("en", merged.language)
+        assertEquals("/covers/known-book-v2.jpg", merged.coverPath)
+        assertEquals(2_048L, merged.fileSizeBytes)
+        // Reading state still comes from the existing row.
+        assertEquals(42, merged.progressPercent)
+        assertEquals(20_400L, merged.lastOpenedEpochDay)
+        assertEquals(17, merged.lastPage)
+        assertEquals(19_000L, merged.addedAtEpochDay)
+    }
+
+    @Test
+    fun `unsupported flag comes from the scan`() {
+        val scanned = scannedEntity(id = "broken-book").copy(supported = false)
+        val existing = scannedEntity(id = "broken-book").copy(
+            progressPercent = 10,
+            lastPage = 3,
+            supported = true,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        // Supportability is a property of the current file, not of the user's history:
+        // a file that broke is presented as unsupported even if it used to open fine.
+        assertFalse(merged.supported)
+        // ...while the rest of the reading state is still preserved.
+        assertEquals(10, merged.progressPercent)
+        assertEquals(3, merged.lastPage)
+    }
+
+    @Test
+    fun `merge does not mutate its inputs`() {
+        val scanned = scannedEntity(id = "known-book")
+        val existing = scannedEntity(id = "known-book").copy(progressPercent = 42, lastPage = 17)
+
+        mergeReadingState(scanned, existing)
+
+        // The DAO reuses the map it built from the query, so the merge must stay pure.
+        assertEquals(0, scanned.progressPercent)
+        assertEquals(0, scanned.lastPage)
+        assertEquals(42, existing.progressPercent)
+        assertEquals(17, existing.lastPage)
+    }
+
+    /** A row as the scanner produces it: fresh metadata, no reading state yet. */
+    private fun scannedEntity(
+        id: String,
+        addedAtEpochDay: Long = 20_000L,
+    ): BookEntity = BookEntity(
+        id = id,
+        uri = "content://tree/books/$id.pdf",
+        title = "scanned-$id",
+        author = "",
+        language = "",
+        format = BookFormat.PDF.name,
+        fileSizeBytes = 1_024L,
+        coverPath = "/covers/$id.jpg",
+        addedAtEpochDay = addedAtEpochDay,
+    )
+}

@@ -48,8 +48,8 @@ class BookRepository(
      * library on the same pass that finds new ones. Warnings are published even when the result
      * is empty: an unreadable folder must still tell the user what happened.
      *
-     * M2 note: reading state (progress, last opened) is still mock/default here. When the readers
-     * land (M3/M4) a rescan must merge that state per book instead of overwriting the row.
+     * Reading state (progress, last opened, resume page) is preserved by the merge inside
+     * [BookDao.replaceAll]: a rescan refreshes metadata, it never resets what the user has read (S4).
      */
     suspend fun rescan(treeUri: Uri): ScanResult {
         val result = scanner.scan(treeUri)
@@ -58,7 +58,7 @@ class BookRepository(
         return result
     }
 
-    /** Publishes a completed scan result to the database (atomic replace). */
+    /** Publishes a completed scan result to the database (atomic replace, reading state preserved). */
     suspend fun replaceAll(entities: List<BookEntity>) {
         bookDao.replaceAll(entities)
     }

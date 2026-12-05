@@ -3,6 +3,7 @@ package dev.carlos.ereader.data
 import android.content.Context
 import androidx.room.Room
 import dev.carlos.ereader.data.local.EreaderDatabase
+import dev.carlos.ereader.data.local.MIGRATION_1_2
 import dev.carlos.ereader.data.scan.LibraryScanner
 
 /**
@@ -18,11 +19,18 @@ class AppContainer(context: Context) {
     /** Application context only: the graph outlives Activities, so holding one would leak. */
     private val appContext: Context = context.applicationContext
 
+    /**
+     * The database with every migration declared explicitly.
+     *
+     * Why no fallbackToDestructiveMigration: a real library (and its reading state) already lives
+     * on users' devices. A missing migration must crash loudly in development instead of silently
+     * wiping the books it was supposed to preserve (S2, S4).
+     */
     private val database: EreaderDatabase = Room.databaseBuilder(
         appContext,
         EreaderDatabase::class.java,
         "ereader.db",
-    ).build()
+    ).addMigrations(MIGRATION_1_2).build()
 
     private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
 
