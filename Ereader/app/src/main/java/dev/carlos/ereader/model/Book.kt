@@ -1,0 +1,28 @@
+package dev.carlos.ereader.model
+
+/**
+ * Reader format of a library file. PDF has no text layer in v1 (PRD decision D3):
+ * search/selection are EPUB-only features.
+ */
+enum class BookFormat { EPUB, PDF }
+
+/**
+ * A book in the local library.
+ *
+ * In M1 this model is fed by mock data only. In M2 the metadata comes from parsing
+ * the real files picked up from the user-granted folder (PRD R1/R3).
+ */
+data class Book(
+    val id: String,
+    val title: String,
+    val author: String,
+    val language: String,
+    val format: BookFormat,
+    val fileSizeLabel: String,
+    /** 0..100. Reading progress persisted per book (PRD R4/R13); mock in M1. */
+    val progressPercent: Int = 0,
+    /** Epoch day of the last reading session, used to pick "Continue reading". */
+    val lastOpenedEpochDay: Long? = null,
+    /** False when the file was detected as broken/unsupported (PRD R6). */
+    val supported: Boolean = true,
+)

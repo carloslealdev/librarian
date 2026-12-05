@@ -1,3 +1,12 @@
 <resources>
     <string name="app_name">Ereader</string>
+    <string name="library_title">Library</string>
+    <string name="switch_to_list">Switch to list layout</string>
+    <string name="switch_to_grid">Switch to grid layout</string>
+    <string name="continue_reading">Continue reading</string>
+    <string name="empty_library">No books yet. Your library will appear here.</string>
+    <string name="reader_unknown_book">Reader</string>
+    <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
+    <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
+    <string name="back">Back</string>
 </resources>
