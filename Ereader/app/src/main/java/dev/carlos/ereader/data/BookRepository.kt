@@ -1,10 +1,16 @@
 package dev.carlos.ereader.data
 
+import android.net.Uri
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
+import dev.carlos.ereader.data.scan.LibraryScanner
+import dev.carlos.ereader.data.scan.ScanResult
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.BookFormat
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -12,16 +18,47 @@ import kotlinx.coroutines.flow.map
  *
  * Why a repository instead of the DAO directly: the screens must not know where the
  * data comes from (Room today, mock yesterday, maybe files later). It also keeps the
- * entity-to-UI-model mapping in one place.
+ * entity-to-UI-model mapping in one place, and now it owns the scan pipeline
+ * (scan -> persist -> publish warnings) so the UI never talks to the scanner itself.
  */
-class BookRepository(private val bookDao: BookDao) {
+class BookRepository(
+    private val bookDao: BookDao,
+    private val scanner: LibraryScanner,
+) {
 
     /** Library as the UI sees it, updated automatically on every DB change. */
     val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
         entities.map { it.toUiModel() }
     }
 
-    /** Publishes a completed scan result (M2: called from the scanner in T4). */
+    private val _scanWarnings = MutableStateFlow<List<String>>(emptyList())
+
+    /**
+     * Warnings of the most recent scan (PRD R6), one per skipped file.
+     *
+     * State, not an event: a rotation (or leaving and re-entering the library screen) must not
+     * lose the reason why a book is missing, and re-showing the same banner is harmless.
+     */
+    val scanWarnings: StateFlow<List<String>> = _scanWarnings.asStateFlow()
+
+    /**
+     * Scans the granted folder and replaces the library with what the folder contains (S2, S6).
+     *
+     * The DB write is [BookDao.replaceAll] so files deleted outside the app disappear from the
+     * library on the same pass that finds new ones. Warnings are published even when the result
+     * is empty: an unreadable folder must still tell the user what happened.
+     *
+     * M2 note: reading state (progress, last opened) is still mock/default here. When the readers
+     * land (M3/M4) a rescan must merge that state per book instead of overwriting the row.
+     */
+    suspend fun rescan(treeUri: Uri): ScanResult {
+        val result = scanner.scan(treeUri)
+        replaceAll(result.books)
+        _scanWarnings.value = result.warnings
+        return result
+    }
+
+    /** Publishes a completed scan result to the database (atomic replace). */
     suspend fun replaceAll(entities: List<BookEntity>) {
         bookDao.replaceAll(entities)
     }

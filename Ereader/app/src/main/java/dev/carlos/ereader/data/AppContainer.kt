@@ -3,22 +3,32 @@ package dev.carlos.ereader.data
 import android.content.Context
 import androidx.room.Room
 import dev.carlos.ereader.data.local.EreaderDatabase
+import dev.carlos.ereader.data.scan.LibraryScanner
 
 /**
  * Manual dependency injection: a plain object graph created once per app process.
  *
- * Why not Hilt yet (PRD stack lists it): the graph is still three objects. Hilt adds
+ * Why not Hilt yet (PRD stack lists it): the graph is still small. Hilt adds
  * a compiler plugin and codegen we do not need today; it is reconsidered when the
  * readers arrive (M3/M4) and the graph actually grows. Manual DI here keeps the
  * wiring visible for learning.
  */
 class AppContainer(context: Context) {
 
+    /** Application context only: the graph outlives Activities, so holding one would leak. */
+    private val appContext: Context = context.applicationContext
+
     private val database: EreaderDatabase = Room.databaseBuilder(
-        context.applicationContext,
+        appContext,
         EreaderDatabase::class.java,
         "ereader.db",
     ).build()
 
-    val bookRepository: BookRepository = BookRepository(database.bookDao())
+    private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
+
+    /** Remembers the folder the user granted (S1). */
+    val folderPreferences: FolderPreferences = FolderPreferences(appContext)
+
+    /** Room + scanner: the library data the screens observe (S2, S5). */
+    val bookRepository: BookRepository = BookRepository(database.bookDao(), libraryScanner)
 }
