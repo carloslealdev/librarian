@@ -22,10 +22,10 @@ as we build (web frontend background: TypeScript/React) — every decision must 
 
 ## Tasks
 
-- **T1** — Navigation scaffold + app shell (S1, S5) — route: inline — commit: pending
-- **T2** — Library screen: mock books, grid/list toggle, metadata display (S2, S3, S5) — route: inline — commit: pending
-- **T3** — Reader stub screen + continue-reading entry + empty/warning states (S1, S4) — route: inline — commit: pending
-- **T4** — Unit tests for library state logic + full build/test run (S1-S4) — route: inline — commit: pending
+- **T1** — Navigation scaffold + app shell (S1, S5) — route: inline — commit: 4b93b83
+- **T2** — Library screen: mock books, grid/list toggle, metadata display (S2, S3, S5) — route: inline — commit: 4b93b83
+- **T3** — Reader stub screen + continue-reading entry + empty/warning states (S1, S4) — route: inline — commit: 4b93b83
+- **T4** — Unit tests for library state logic + full build/test run (S1-S4) — route: inline — commit: 4b93b83
 
 ## Log
 
@@ -43,4 +43,6 @@ as we build (web frontend background: TypeScript/React) — every decision must 
   offered for continue reading`, AssertionError at LibraryViewModelTest.kt:51). Root cause: mock
   data had the broken-file warning but no unsupported (DRM) book entry. Fix: added `drm-example`
   book with `supported = false` (models OQ5: DRM files shown as unsupported with a clear message;
-  broken files remain skipped per R6). Test renamed to mention DRM. Rerun pending.
+  broken files remain skipped per R6). Test renamed to mention DRM.
+- **L5** (2026-12-05): Rerun green — 6/6 unit tests pass, `assembleDebug` OK. Work unit committed as
+  `4b93b83` on `feature/m1-library-ui` (Risk: none).
