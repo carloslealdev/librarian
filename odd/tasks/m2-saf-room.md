@@ -27,8 +27,8 @@ Android as we build — every decision must be explained.
 
 ## Tasks
 
-- **T1** — Room schema + repository: entity, DAO, database, mapping to UI model (S5) — route: inline — commit: pending
-- **T2** — EPUB metadata extractor (ZIP + OPF parsing, zero deps) + RED/GREEN unit tests (S3, S8) — route: inline — commit: pending
+- **T1** — Room schema + repository: entity, DAO, database, mapping to UI model (S5) — route: inline — commit: 7172b47
+- **T2** — EPUB metadata extractor (ZIP + OPF parsing, zero deps) + RED/GREEN unit tests (S3, S8) — route: inline — commit: aa8142b
 - **T3** — PDF metadata fallback + first-page cover thumbnails (PdfRenderer, D3) (S3, S4) — route: inline — commit: pending
 - **T4** — SAF folder picker + persisted permission + recursive scanner + classification tests (S1, S2, S7) — route: inline — commit: pending
 - **T5** — Wire LibraryScreen to the repository: loading/empty states, covers from cache, rescan (S4, S6) — route: inline — commit: pending
@@ -51,3 +51,9 @@ Android as we build — every decision must be explained.
   (c) manual dependency injection (AppContainer) instead of Hilt for now — the dependency graph is
   still small; Hilt is reconsidered when readers land (M3/M4). PRD stack lists Hilt; deferred, not
   dropped.
+- **L4** (2026-12-05): Build blocker hit and resolved: AGP 9 built-in Kotlin rejects KSP's
+  `kotlin.sourceSets` registration. Fix: `android.disallowKotlinSourceSets=false` in
+  gradle.properties (the error's documented escape hatch) until KSP supports AGP 9 natively.
+- **L5** (2026-12-05): T2 TDD evidence — RED run: 5 of 6 extractor tests failed against the stub
+  (12 tests total, incl. M1's 6); GREEN run after real implementation: 12/12 pass. Room schema
+  export v1 committed to app/schemas/.
