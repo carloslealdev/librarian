@@ -1,21 +1,35 @@
 package dev.carlos.ereader.ui.library
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
-import dev.carlos.ereader.data.MockBooks
+import androidx.lifecycle.viewModelScope
+import dev.carlos.ereader.data.BookRepository
+import dev.carlos.ereader.data.FolderPreferences
 import dev.carlos.ereader.model.Book
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** The two library layouts required by PRD R2: grid and list. */
 enum class LibraryLayout { GRID, LIST }
+
+/** Pure toggle, kept outside the ViewModel so the JVM tests can cover it directly. */
+fun LibraryLayout.toggled(): LibraryLayout = when (this) {
+    LibraryLayout.GRID -> LibraryLayout.LIST
+    LibraryLayout.LIST -> LibraryLayout.GRID
+}
 
 /** Everything the library screen needs to render, in one immutable snapshot. */
 data class LibraryUiState(
     val books: List<Book> = emptyList(),
     val layout: LibraryLayout = LibraryLayout.GRID,
     val warnings: List<String> = emptyList(),
+    /** False until the user grants a folder via SAF (S1); drives the empty state. */
+    val hasFolder: Boolean = false,
+    val isScanning: Boolean = false,
 ) {
     val hasBooks: Boolean get() = books.isNotEmpty()
 
@@ -29,36 +43,68 @@ data class LibraryUiState(
 }
 
 /**
- * Holds library state across configuration changes (e.g. rotating the emulator).
+ * Bridges the data layer (Room + scanner) and the library screen (M2).
  *
- * Why a ViewModel and not plain `remember`: `remember` dies on rotation and the user
- * would lose scroll/layout state. ViewModel outlives the Activity recreation.
- * In M2 the mock loader is replaced by the Room repository.
+ * The state flows from below: `repository.books` and `repository.scanWarnings` emit on
+ * every DB/scan change and this ViewModel folds them into one [LibraryUiState]. The screen
+ * only renders that snapshot — same unidirectional flow as M1, now fed by real data.
  */
-class LibraryViewModel : ViewModel() {
+class LibraryViewModel(
+    private val repository: BookRepository,
+    private val folderPreferences: FolderPreferences,
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     init {
-        loadMockLibrary()
-    }
-
-    fun toggleLayout() {
-        _uiState.update { current ->
-            current.copy(
-                layout = if (current.layout == LibraryLayout.GRID) {
-                    LibraryLayout.LIST
-                } else {
-                    LibraryLayout.GRID
-                },
-            )
+        viewModelScope.launch {
+            repository.books.collect { books ->
+                _uiState.update { it.copy(books = books) }
+            }
+        }
+        viewModelScope.launch {
+            repository.scanWarnings.collect { warnings ->
+                _uiState.update { it.copy(warnings = warnings) }
+            }
+        }
+        viewModelScope.launch {
+            // S6: rescan on app open when a folder was already granted.
+            val granted = folderPreferences.folderUri.firstOrNull()
+            if (granted != null) {
+                _uiState.update { it.copy(hasFolder = true) }
+                rescan(granted)
+            }
         }
     }
 
-    private fun loadMockLibrary() {
-        _uiState.update {
-            it.copy(books = MockBooks.books, warnings = MockBooks.warnings)
+    fun toggleLayout() {
+        _uiState.update { it.copy(layout = it.layout.toggled()) }
+    }
+
+    /** The user picked a folder in the SAF picker (the persistable grant happens at the edge). */
+    fun onFolderGranted(uri: Uri) {
+        viewModelScope.launch {
+            folderPreferences.setFolderUri(uri)
+            _uiState.update { it.copy(hasFolder = true) }
+            rescan(uri)
+        }
+    }
+
+    /** Manual rescan (S6): "new files appear automatically" also with a refresh action. */
+    fun onRescan() {
+        viewModelScope.launch {
+            val uri = folderPreferences.folderUri.firstOrNull() ?: return@launch
+            rescan(uri)
+        }
+    }
+
+    private suspend fun rescan(uri: Uri) {
+        _uiState.update { it.copy(isScanning = true) }
+        try {
+            repository.rescan(uri)
+        } finally {
+            _uiState.update { it.copy(isScanning = false) }
         }
     }
 }

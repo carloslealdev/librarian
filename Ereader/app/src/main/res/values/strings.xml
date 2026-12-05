@@ -9,4 +9,7 @@
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
     <string name="back">Back</string>
+    <string name="rescan">Scan folder for changes</string>
+    <string name="choose_folder">Choose library folder</string>
+    <string name="choose_folder_explanation">Choose the folder that contains your EPUB and PDF files. Everything stays on this device.</string>
 </resources>

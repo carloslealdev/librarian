@@ -2,16 +2,23 @@ package dev.carlos.ereader.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import dev.carlos.ereader.data.MockBooks
+import dev.carlos.ereader.EreaderApplication
+import dev.carlos.ereader.data.FolderPreferences
 import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
 import dev.carlos.ereader.ui.reader.ReaderScreen
+import kotlinx.coroutines.launch
 
 /** Route table. Keeping it in one object prevents stringly-typed drift between call sites. */
 object Routes {
@@ -25,21 +32,43 @@ object Routes {
 /**
  * Single navigation graph for the app (Jetpack Navigation Compose).
  *
- * Why navigation-compose instead of manual state switching: back stack, system back
- * button, process death restore and deep links come for free. R15 needs a real
- * back stack anyway (reader -> table of contents -> reader).
+ * The LibraryViewModel is created here, above the NavHost, so both destinations share
+ * one instance: the library and the reader stub read the same books. In M3/M4 the
+ * readers get their own scoped ViewModels.
  */
 @Composable
 fun EreaderNavHost() {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val app = context.applicationContext as EreaderApplication
+    val scope = rememberCoroutineScope()
+
+    val libraryViewModel: LibraryViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                LibraryViewModel(
+                    repository = app.appContainer.bookRepository,
+                    folderPreferences = app.appContainer.folderPreferences,
+                )
+            }
+        },
+    )
 
     NavHost(navController = navController, startDestination = Routes.LIBRARY) {
         composable(Routes.LIBRARY) {
-            val viewModel: LibraryViewModel = viewModel()
             LibraryScreen(
-                uiState = viewModel.uiState.collectAsState().value,
-                onToggleLayout = viewModel::toggleLayout,
+                uiState = libraryViewModel.uiState.collectAsState().value,
+                onToggleLayout = libraryViewModel::toggleLayout,
                 onBookClick = { book -> navController.navigate(Routes.reader(book.id)) },
+                onFolderGranted = { uri ->
+                    // The SAF grant is a system interaction, so it stays at the edge (here),
+                    // not inside the ViewModel which must remain Android-free where possible.
+                    scope.launch {
+                        FolderPreferences.persistReadPermission(context, uri)
+                        libraryViewModel.onFolderGranted(uri)
+                    }
+                },
+                onRescan = libraryViewModel::onRescan,
             )
         }
         composable(
@@ -47,9 +76,9 @@ fun EreaderNavHost() {
             arguments = listOf(navArgument(Routes.ARG_BOOK_ID) { type = NavType.StringType }),
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getString(Routes.ARG_BOOK_ID)
+            val state by libraryViewModel.uiState.collectAsState()
             ReaderScreen(
-                // M2: look up in the Room repository instead of mock data.
-                book = MockBooks.findBook(bookId),
+                book = state.books.find { it.id == bookId },
                 onBack = { navController.popBackStack() },
             )
         }

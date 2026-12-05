@@ -1,5 +1,10 @@
 package dev.carlos.ereader.ui.library
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +26,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -36,9 +44,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +71,8 @@ fun LibraryScreen(
     uiState: LibraryUiState,
     onToggleLayout: () -> Unit,
     onBookClick: (Book) -> Unit,
+    onFolderGranted: (Uri) -> Unit,
+    onRescan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -68,6 +81,12 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.library_title)) },
                 actions = {
+                    IconButton(onClick = onRescan) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.rescan),
+                        )
+                    }
                     IconButton(onClick = onToggleLayout) {
                         val showingGrid = uiState.layout == LibraryLayout.GRID
                         Icon(
@@ -81,11 +100,18 @@ fun LibraryScreen(
             )
         },
     ) { innerPadding ->
-        LibraryContent(
-            uiState = uiState,
-            onBookClick = onBookClick,
-            modifier = Modifier.padding(innerPadding),
-        )
+        if (uiState.hasFolder) {
+            LibraryContent(
+                uiState = uiState,
+                onBookClick = onBookClick,
+                modifier = Modifier.padding(innerPadding),
+            )
+        } else {
+            ChooseFolder(
+                onFolderGranted = onFolderGranted,
+                modifier = Modifier.padding(innerPadding),
+            )
+        }
     }
 }
 
@@ -96,6 +122,9 @@ private fun LibraryContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
+        if (uiState.isScanning) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
         uiState.warnings.forEach { warning ->
             WarningBanner(message = warning)
         }
@@ -225,6 +254,19 @@ private fun BookCover(
     book: Book,
     modifier: Modifier = Modifier,
 ) {
+    // Real cover cached on disk (S4); decode failures fall back to the placeholder.
+    val cover = book.coverPath?.let { path ->
+        remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+    }
+    if (cover != null) {
+        Image(
+            bitmap = cover.asImageBitmap(),
+            contentDescription = book.title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(8.dp)),
+        )
+        return
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -328,6 +370,40 @@ private fun ContinueReadingCard(
     }
 }
 
+/** First-run state (S1): no folder granted yet — the library is one SAF grant away. */
+@Composable
+private fun ChooseFolder(
+    onFolderGranted: (Uri) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> uri?.let(onFolderGranted) }
+
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.FolderOpen,
+            contentDescription = null,
+            modifier = Modifier.size(64.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.choose_folder_explanation),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = { launcher.launch(null) }) {
+            Text(stringResource(R.string.choose_folder))
+        }
+    }
+}
+
 /** PRD R6: a broken/unsupported file is skipped with a visible, non-blocking warning. */
 @Composable
 private fun WarningBanner(
@@ -382,9 +458,15 @@ private fun EmptyLibrary(modifier: Modifier = Modifier) {
 private fun LibraryScreenGridPreview() {
     EreaderTheme {
         LibraryScreen(
-            uiState = LibraryUiState(books = MockBooks.books, warnings = MockBooks.warnings),
+            uiState = LibraryUiState(
+                books = MockBooks.books,
+                warnings = MockBooks.warnings,
+                hasFolder = true,
+            ),
             onToggleLayout = {},
             onBookClick = {},
+            onFolderGranted = {},
+            onRescan = {},
         )
     }
 }
