@@ -25,4 +25,6 @@ data class Book(
     val lastOpenedEpochDay: Long? = null,
     /** False when the file was detected as broken/unsupported (PRD R6). */
     val supported: Boolean = true,
+    /** Absolute path of the cover thumbnail cached on disk (PRD R26); null until M2 caches it. */
+    val coverPath: String? = null,
 )
