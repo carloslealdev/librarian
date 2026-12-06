@@ -85,3 +85,14 @@ conversation in Spanish. User is learning Android as we build — every decision
   the chained v1→v2→v3 migration. Worker findings for T7: Locator JSON round trip is device-only
   (Locator wraps android.net.Uri + org.json — unmockable on JVM); stale-locator behavior (file
   replaced at same URI) unknown; T7 checklist expanded to 10 device checks in T3's handoff.
+- **L7** (2026-12-06): T4 (46ab22a TOC drawer + progression slider), T5 (f2bb195 settings panel +
+  persisted preferences; worker surface addition `data/ReaderSettingsContract.kt` approved), T6
+  (1c7f041 search + bookmarks, Room v4 MIGRATION_3_4; independently verified 7/7). 216/216 tests.
+- **L8** (2026-12-06): T7 device smoke found the T5 unit bug: EPUBs rendered one giant glyph per
+  page (`fontSize` fed as CSS px but Readium expects a MULTIPLIER; `minMargins` is a FACTOR over
+  30dp base, not dp). Fix 640606c: single conversion point `toReflowableStyleValues()` (sp/16,
+  dp/30), ground-truth table documented from Readium sources, 8 contract tests (224/224). Swipe
+  failure was a symptom (identical one-glyph pages). Migration v3→v4 proven on device; user then
+  passed the FULL T7 checklist: both modes, TOC with nesting, slider, exact resume (cold restart),
+  settings incl. position stability across font changes, search ("crimson" exact hit), bookmarks,
+  PDF regression. **M4 COMPLETE.**

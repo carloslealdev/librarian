@@ -1,0 +1,70 @@
+# Roadmap & Pending — e-reader Android (v1)
+
+Session-close snapshot (2026-12-06), for resuming work in future sessions without losing
+continuity. Source of truth for scope: docs/PRD.md (v1.0, closed for development).
+Update this file as milestones complete.
+
+## ✅ Done (M0–M4)
+
+- **M0** — Setup: JDK, Android Studio, SDK, SVM/WHPX, Pixel 7 AVD, Hello Android
+- **M1** — Library UI: Navigation Compose, grid/list, mock data, state tests (branch `feature/m1-library-ui`)
+- **M2** — Real library: SAF folder grant, recursive scanner, ZIP+OPF EPUB metadata, PDF covers,
+  Room v1, rescan with warnings (branch `feature/m2-saf-room`)
+- **M3** — PDF reader: PdfRenderer pagination, zoom/pan, resume (lastPage), slider, immersive,
+  Room v2 migration (branch `feature/m3-pdf-reader`)
+- **M4** — EPUB reader: Readium 3.4.0 (Kotlin 2.4.20 / KSP 2.3.15 / desugaring), paginated+scroll,
+  Locator resume (Room v3), TOC drawer, slider, settings panel (S3), in-book search (S5),
+  bookmarks (Room v4). Unit-mapping bug fixed (640606c). 224/224 tests (branch `feature/m4-epub-reader`)
+
+## ⬜ M5 — Anti-spoiler filter (signature feature)
+
+- R21: opaque/gradient overlay anchored to the bottom, covering the last lines while reading
+- R22: drag from the bottom edge to raise/lower the filter smoothly
+- R23: works over both EPUB and PDF readers; height persisted per book
+- R24 (Should): configurable opacity, gradient softness, quick presets
+
+## ⬜ M6 — Polish + tech debt
+
+Gaps found during reviews:
+- Bookmarks UI for the PDF reader (today EPUB-only)
+- Define what "table of contents" means for PDF (R15 interpretation)
+- "Keep screen on" toggle (R17 remainder)
+- EPUB top-bar title clipping (5 actions on a narrow phone)
+
+Shoulds from the PRD:
+- Library sort/filter (R7) and search (R8)
+- Reading status: to-read / reading / finished (R9)
+- Highlights + notes, exportable, EPUB only (R19 / OQ7)
+- Backup/restore of reading data as JSON (R29)
+- Accessibility: TalkBack labels, large fonts, contrast (R28)
+- Crash reporting in release builds only (R34)
+
+Tech debt (tracked in Engram: e-reader-android-tech-debt-followups):
+- Prune orphan cover JPEGs in filesDir/covers
+- `deleteMissing` hits SQLite's 999-variable limit at 1,000+ books (R26) — chunked delete or join
+- Cascade-delete bookmarks when a book is deleted (TODO(M6) markers in code)
+- Benchmark 1,000+ books (R26)
+- About/licenses screen (BSD-3 notice for Readium)
+
+## ⬜ M7 — Release
+
+- CI: unit tests + lint + debug build on every PR (R31)
+- Signed release build (R8 optimized, Play App Signing) (R32)
+- Play Store listing: description, screenshots, privacy policy (R33)
+- Play Data Safety form matching reality — trivially accurate (local-only, D1/D2) (R27)
+- Run the full PRD Definition of Done (docs/PRD.md §6)
+
+## v2+ (explicitly out of v1)
+
+- Collections/shelves/tags (R10), text selection + dictionary (R20), home-screen shortcut (R30)
+- DRM/LCP support (OQ5: currently shown as unsupported), fixed-layout comics UX, OPDS/cloud (D4)
+
+## Cross-cutting notes
+
+- Branches `feature/m1-library-ui` … `feature/m4-epub-reader` are NOT merged to `main` yet;
+  merging/PRs are the owner's delivery decision (work-unit commits already exist per milestone).
+- Hard-won lessons live in each odd/tasks/*.md Log: smoke fixtures must be rich enough to exercise
+  the real paths; library field semantics/units must be verified against sources (Readium fontSize
+  is a multiplier, minMargins a factor); KSP/AGP pairing needs `android.disallowKotlinSourceSets=false`.
+- Resume protocol: mem_context → mem_search (project-scoped) → feature doc `odd/tasks/*.md` →
+  reconcile tasks → continue at the next unfinished milestone (M5).
