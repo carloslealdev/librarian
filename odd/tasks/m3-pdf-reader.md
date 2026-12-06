@@ -26,10 +26,10 @@ Spanish. User is learning Android as we build — every decision must be explain
 - **T1** — Room v2: `lastPage` column + real migration (schema export v2) + rescan merge that
   preserves reading state (S2, S4) — route: worker — commit: 59f2889 — **Risk: item 1 (DB
   migration) → independent verification required**
-- **T2** — PdfReaderScreen: paged rendering with PdfRenderer + bitmap cache (S1) — route: worker — commit: pending
-- **T3** — Zoom + pan gestures on the rendered page (S1) — route: inline/worker — commit: pending
-- **T4** — Resume on open + page-jump slider + immersive mode (S2, S3) — route: inline/worker — commit: pending
-- **T5** — Unit tests green + emulator smoke: migration preserves the existing 4-book DB (S1-S4) — route: inline — commit: pending
+- **T2** — PdfReaderScreen: paged rendering with PdfRenderer + bitmap cache (S1) — route: worker — commit: 960e5b6
+- **T3** — Zoom + pan gestures on the rendered page (S1) — route: worker — commit: 034e4e3
+- **T4** — Resume on open + page-jump slider + immersive mode (S2, S3) — route: worker — commit: 0ac3804
+- **T5** — Unit tests green + emulator smoke: migration preserves the existing 4-book DB (S1-S4) — route: inline — commit: 801b02a (tests) + interactive smoke — **done**
 
 ## Log
 
@@ -56,3 +56,17 @@ Spanish. User is learning Android as we build — every decision must be explain
   Known gap left to T5: no instrumented MigrationTestHelper run; T5 smoke opens the real v1 DB.
   New follow-up (from verifier): `deleteMissing` uses `id NOT IN (:ids)` — 999-variable SQLite
   limit at 1,000+ books (R26); fix with a chunked delete or a join.
+- **L6** (2026-12-05): T2-T4 delivered by worker (960e5b6, 034e4e3, 0ac3804) + probe tests (801b02a):
+  paged PdfRenderer reader, LRU page cache, zoom/pan with gesture arbitration, resume at lastPage,
+  page slider, immersive mode, stable book snapshot. 111/111 JVM tests green. Two independent
+  verifications PASS: T1 migration (5/5 items) and T4 concurrency (6/6 items). TDD real finds:
+  @Database is not RUNTIME-retained (contract test rewritten with Proxy), NaN slider input crashed
+  pageFromSlider, locale-dependent file-size formatting in tests. T5 runtime evidence: app opened
+  over the v1 DB without crash, schema shows lastPage, all 4 books preserved (migration proven on
+  device). Pending: interactive gesture/resume/slider/immersive smoke by the user.
+- **L7** (2026-12-05): First smoke fixture flaw found by the user: the generated test PDF had a
+  single page (`1 / 1`), which made resume/slider untestable. Replaced with a 20-page generated PDF
+  (same URI → same book id → row updated by rescan, reading state preserved). User then completed
+  the full interactive checklist on the Pixel 7: resume (incl. cold restart), slider both ways,
+  zoom/pan with gesture arbitration, immersive mode, progress + lastPage surviving a rescan. **M3
+  COMPLETE.**
