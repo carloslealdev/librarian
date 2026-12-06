@@ -6,14 +6,25 @@ junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 lifecycleRuntimeKtx = "2.6.1"
 activityCompose = "1.8.0"
-kotlin = "2.2.10"
+# 2.4.20 is the KGP version Readium 3.4.0 was compiled with (M4/L3-b). AGP 9.5.3 ships KGP
+# 2.2.10, but resolving a newer KGP through the buildscript classpath (the Compose compiler
+# plugin already asks for `kotlin` here) upgrades AGP's built-in Kotlin to 2.4.20, which is what
+# lets us read Readium's 2.4 metadata. Bumping `kotlin` keeps compiler + Compose plugin aligned.
+kotlin = "2.4.20"
 composeBom = "2026.02.01"
 navigationCompose = "2.10.2"
 lifecycleViewmodelCompose = "2.11.1"
 room = "2.8.5"
 datastore = "1.3.0"
 documentfile = "1.1.0"
-ksp = "2.2.10-2.0.2"
+# KSP must not lag the compiler: 2.2.10-2.0.2 warns "too old for kotlin-2.4.20". No
+# 2.4.20-* artifact exists (KSP dropped the Kotlin prefix after 2.2.21); 2.3.15 is the newest
+# published line and runs Room's codegen cleanly against Kotlin 2.4.20.
+ksp = "2.3.15"
+# Readium has no Gradle BOM (M4/L3-e), so every module is pinned explicitly (.navigator).
+readium = "3.4.0"
+# Mandatory for Readium: it uses java.time/java.util.stream APIs below our minSdk 26 floor.
+desugarJdkLibs = "2.1.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -38,6 +49,11 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
+readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
+readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
+readium-navigator = { group = "org.readium.kotlin-toolkit", name = "readium-navigator", version.ref = "readium" }
+readium-navigator-web-reflowable = { group = "org.readium.kotlin-toolkit", name = "readium-navigator-web-reflowable", version.ref = "readium" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -20,6 +20,7 @@ import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
 import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
+import dev.carlos.ereader.ui.reader.epub.EpubReaderHost
 import dev.carlos.ereader.ui.reader.rememberBookSnapshot
 import kotlinx.coroutines.launch
 
@@ -85,9 +86,17 @@ fun EreaderNavHost() {
             // rewrite the file's URI, or delete the row, while the reader is displaying it. The
             // latch keeps the version the user tapped; only a process death re-resolves it.
             val book = rememberBookSnapshot(bookId = bookId, books = state.books)
-            // M3: PDF books get the real reader; EPUB keeps the stub until M4 ships its renderer.
-            when (book?.format) {
-                BookFormat.PDF -> PdfReaderScreen(
+            // M3: PDF books get the real reader. M4/T1: EPUB now opens Readium's reflowable
+            // rendition (spike host — the full EPUB screen lands in M4/T2). A null book (library
+            // has not emitted it yet, or the row is gone) still gets the informational stub.
+            val format = book?.format
+            when {
+                book == null || format == null -> ReaderScreen(
+                    book = book,
+                    onBack = { navController.popBackStack() },
+                )
+
+                format == BookFormat.PDF -> PdfReaderScreen(
                     book = book,
                     onBack = { navController.popBackStack() },
                     // The screen decides *when* a position is worth writing (debounce while reading,
@@ -100,6 +109,11 @@ fun EreaderNavHost() {
                             lastOpenedEpochDay = update.lastOpenedEpochDay,
                         )
                     },
+                )
+
+                format == BookFormat.EPUB -> EpubReaderHost(
+                    book = book,
+                    onBack = { navController.popBackStack() },
                 )
 
                 else -> ReaderScreen(
