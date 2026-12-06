@@ -41,7 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,10 +68,31 @@ import dev.carlos.ereader.ui.reader.pdf.PdfPageCache
 import dev.carlos.ereader.ui.reader.pdf.PdfPageLayout
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRange
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRenderer
+import dev.carlos.ereader.ui.reader.pdf.PdfReadingPosition
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
+import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * Paged PDF reader (M3/T2, PRD R12 "PDF rendering ... page navigation").
+ * One "the user is reading page [lastPage] of this book" fact, reported upwards by the reader.
+ *
+ * WHY a value instead of the screen writing to the database itself: the screen owns *when* a
+ * position is worth persisting (debounced while reading, flushed on exit); the repository owns
+ * *how* it is stored (S2/R13). Keeping the screen free of the DAO is also what lets the whole
+ * reader be wired from the NavHost with one callback.
+ */
+data class ReadingPositionUpdate(
+    val bookId: String,
+    val lastPage: Int,
+    /** 0..100 derived from [lastPage] by [PdfReadingPosition.progressPercent]. */
+    val progressPercent: Int,
+    val lastOpenedEpochDay: Long,
+)
+
+/**
+ * Paged PDF reader (M3/T2-T4, PRD R12 "PDF rendering: zoom, pan, page navigation" + R13 resume +
+ * R17 immersive reading).
  *
  * One page per pager slot, each rasterized with the framework [android.graphics.pdf.PdfRenderer]
  * (decision D3: no third-party PDF library). The heavy lifting lives in two small collaborators:
@@ -81,46 +104,70 @@ import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
  * transform — how far the page may be magnified and where it stops when dragged — live in the pure
  * [PdfZoomState].
  *
- * Out of scope here: persisting the current page and immersive mode (T4).
+ * Reading position (T4) is the other way around: the pure rules of *where the user is* live in
+ * [PdfReadingPosition] (resume page, progress percent, slider position) and are unit tested, while
+ * this file only decides when to read and write them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfReaderScreen(
     book: Book?,
     onBack: () -> Unit,
+    /** Called whenever the reader wants the position persisted; wired to the repository upstream. */
+    onSaveReadingPosition: (ReadingPositionUpdate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // S3/R17: full-screen reading. The effect is scoped to this screen, so leaving it (back to the
+    // library, or the document failing) always restores the system bars.
+    ImmersiveReadingEffect()
+
+    // Reading chrome = title bar + page slider. It starts visible (on a first open the user must see
+    // where "back" is) and a single tap on the page toggles it: with the bars hidden, the page owns
+    // the whole screen, and the controls are one tap away instead of pinned over the text. The state
+    // is saveable so a rotation does not pop the chrome back over a full-screen page.
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = book?.title ?: stringResource(R.string.reader_unknown_book),
-                        maxLines = 1,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
+            // Deliberately not animated: an animated bar changes the padding the pages are laid out
+            // in, and re-fitting a page while the bar slides makes the text visibly jump.
+            if (chromeVisible) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = book?.title ?: stringResource(R.string.reader_unknown_book),
+                            maxLines = 1,
                         )
-                    }
-                },
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back),
+                            )
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         val contentModifier = Modifier
             .padding(innerPadding)
             .fillMaxSize()
-        val uri = book?.uri?.takeIf { it.isNotBlank() }
-        if (uri == null) {
+        val current = book
+        if (current == null || current.uri.isBlank()) {
             // No file to read (the row disappeared between the tap and the open): same error state,
             // because from the user's point of view the book cannot be opened.
             PdfErrorState(modifier = contentModifier)
         } else {
-            PdfDocument(uri = uri, modifier = contentModifier)
+            PdfDocument(
+                book = current,
+                chromeVisible = chromeVisible,
+                onToggleChrome = { chromeVisible = !chromeVisible },
+                onSaveReadingPosition = onSaveReadingPosition,
+                modifier = contentModifier,
+            )
         }
     }
 }
@@ -139,7 +186,14 @@ private sealed interface PdfDocumentState {
  * and cancels it automatically when the screen leaves the composition.
  */
 @Composable
-private fun PdfDocument(uri: String, modifier: Modifier = Modifier) {
+private fun PdfDocument(
+    book: Book,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
+    onSaveReadingPosition: (ReadingPositionUpdate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uri = book.uri
     val contentResolver = LocalContext.current.contentResolver
     val renderer = remember(uri) {
         val parsed = Uri.parse(uri)
@@ -170,20 +224,27 @@ private fun PdfDocument(uri: String, modifier: Modifier = Modifier) {
         PdfDocumentState.Loading -> PdfLoadingState(modifier = modifier)
         PdfDocumentState.Error -> PdfErrorState(modifier = modifier)
         is PdfDocumentState.Ready -> PdfPager(
+            book = book,
             pageCount = state.pageCount,
             renderer = renderer,
             cache = cache,
+            chromeVisible = chromeVisible,
+            onToggleChrome = onToggleChrome,
+            onSaveReadingPosition = onSaveReadingPosition,
             modifier = modifier,
         )
     }
 }
 
+/** How long the reader waits after a page change before writing it to the database. */
+private const val POSITION_WRITE_DEBOUNCE_MS = 500L
+
 /**
- * The pages themselves: one slot per document page, plus the "3 / 120" indicator.
+ * The pages themselves, the resume-on-open rule, the persisted position and the page slider.
  *
  * Why a pager and not a scrollable column: a PDF is paged, so snapping one page per swipe is the
- * natural reading gesture, and the pager already knows which page is visible (T4 needs that to
- * persist the reading position).
+ * natural reading gesture, and the pager already knows which page is visible — which is exactly the
+ * fact T4 persists.
  *
  * Two gestures share the same finger here — turning the page and panning a zoomed page — so the
  * pager and the page have to agree on who owns a horizontal drag. The contract is
@@ -192,14 +253,21 @@ private fun PdfDocument(uri: String, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun PdfPager(
+    book: Book,
     pageCount: Int,
     renderer: PdfPageRenderer,
     cache: PdfPageCache<Int, Bitmap>,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
+    onSaveReadingPosition: (ReadingPositionUpdate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // M3/T4: this index is memory-only on purpose. T4 seeds it from the persisted last page
-    // (BookEntity.lastPage already exists) and updates the progress percentage as the user reads.
-    val pagerState = rememberPagerState(pageCount = { pageCount })
+    // Resume (S2/R13): the first page composed is the page the book was left on. Clamping happens
+    // inside PdfReadingPosition because the stored page may outlive the file it was recorded against.
+    val pagerState = rememberPagerState(
+        initialPage = PdfReadingPosition.resumePage(lastPage = book.lastPage, pageCount = pageCount),
+        pageCount = { pageCount },
+    )
     // One zoom state for the whole reader instead of one per page slot: the user magnifies "the page
     // I am looking at", and a single owner makes the reset below one assignment.
     var zoom by remember { mutableStateOf(PdfZoomState.Identity) }
@@ -207,6 +275,50 @@ private fun PdfPager(
     // at a magnification chosen for a different page's layout (M3 decision L3a: the page is the unit
     // of reading, so this is also the granularity of the zoom).
     LaunchedEffect(pagerState.currentPage) { zoom = PdfZoomState.Identity }
+
+    val scope = rememberCoroutineScope()
+    // One timestamp for the whole session: a session that runs past midnight should not keep
+    // rewriting "last opened" on every page turn.
+    val sessionEpochDay = remember(book.id) { LocalDate.now().toEpochDay() }
+    // The page already handed to the writer. The debounced write and the exit flush can describe the
+    // same page, and every UPDATE re-emits the whole `books` table, so the duplicate is not free.
+    var savedPage by remember(book.id) { mutableStateOf<Int?>(null) }
+    val savePage: (Int) -> Unit = { page ->
+        if (page != savedPage) {
+            savedPage = page
+            onSaveReadingPosition(
+                ReadingPositionUpdate(
+                    bookId = book.id,
+                    lastPage = page,
+                    progressPercent = PdfReadingPosition.progressPercent(page, pageCount),
+                    lastOpenedEpochDay = sessionEpochDay,
+                ),
+            )
+        }
+    }
+    // The effects below outlive a single recomposition (the debounce even outlives the page), so they
+    // read the latest writer through a state holder instead of capturing a stale lambda.
+    val currentSavePage = rememberUpdatedState(savePage)
+
+    // Persistence policy (S2/R13), part 1: debounce while reading.
+    // WHY not write on every single page change: every UPDATE invalidates the `books` table, so Room
+    // re-emits the whole library Flow and the library screen recomposes — flipping through ten pages
+    // would cost ten writes plus ten library re-emissions for one final position. A 500 ms window is
+    // longer than a page turn settles and far shorter than reading a page, so a normal reader still
+    // persists every page they actually read.
+    val currentPage = pagerState.currentPage
+    LaunchedEffect(currentPage, pageCount, book.id) {
+        delay(POSITION_WRITE_DEBOUNCE_MS)
+        currentSavePage.value(currentPage)
+    }
+
+    // Part 2: flush on exit. Leaving the reader cancels the effect above, so without this the last
+    // half second of reading would be lost — precisely the page the user expects to be resumed on
+    // (back press is the normal way out of a book). The callback is non-suspending for this reason:
+    // it hands the write to a repository-owned scope that outlives this composition.
+    DisposableEffect(pagerState) {
+        onDispose { currentSavePage.value(pagerState.currentPage) }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // Render at the width the page will actually occupy, so the bitmap is neither upscaled
@@ -238,20 +350,47 @@ private fun PdfPager(
                     PdfZoomState.Identity
                 },
                 onZoomChange = { zoom = it },
+                onTap = onToggleChrome,
             )
         }
 
-        Text(
-            text = PdfPageRange.label(pagerState.currentPage, pageCount),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        if (chromeVisible && pageCount > 1) {
+            ReaderPageSlider(
+                pageCount = pageCount,
+                currentPage = pagerState.currentPage,
+                // A jump, not an animated scroll: the user asked for a specific page, so sliding
+                // through the pages in between would rasterize every one of them for nothing.
+                onPageSelected = { page -> scope.launch { pagerState.scrollToPage(page) } },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else {
+            // Without the slider (chrome hidden, or a single-page document) the page number stays:
+            // knowing where you are is part of reading, not part of the chrome.
+            PageIndicator(
+                currentPage = pagerState.currentPage,
+                pageCount = pageCount,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
+}
+
+/** The "3 / 120" pill shown when the slider is not on screen. */
+@Composable
+private fun PageIndicator(
+    currentPage: Int,
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = PdfPageRange.label(currentPage, pageCount),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = modifier
+            .padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 /**
@@ -269,6 +408,7 @@ private fun PdfPageSlot(
     cache: PdfPageCache<Int, Bitmap>,
     zoom: PdfZoomState,
     onZoomChange: (PdfZoomState) -> Unit,
+    onTap: () -> Unit,
 ) {
     val bitmap by produceState(
         initialValue = cache.get(pageIndex),
@@ -299,7 +439,12 @@ private fun PdfPageSlot(
         contentAlignment = Alignment.Center,
     ) {
         if (page != null) {
-            ZoomablePage(page = page, zoom = zoom, onZoomChange = onZoomChange)
+            ZoomablePage(
+                page = page,
+                zoom = zoom,
+                onZoomChange = onZoomChange,
+                onTap = onTap,
+            )
         } else {
             CircularProgressIndicator()
         }
@@ -314,12 +459,17 @@ private fun PdfPageSlot(
  * smooth reader). Rasterizing the PDF at 5x would need a 5x-size bitmap — tens of MB for one page,
  * an OutOfMemoryError on a budget phone. The trade-off is soft text at high magnification; v1 accepts
  * it, and this note exists so "render at zoom" stays a decision instead of an oversight.
+ *
+ * The single tap carries no reading meaning of its own (page turning is a drag, zooming is a double
+ * tap), so it is spent on the one control the reader still needs in full screen: toggling the chrome.
+ * It fires after the double-tap window closes, which is the price of sharing the gesture with zoom.
  */
 @Composable
 private fun ZoomablePage(
     page: Bitmap,
     zoom: PdfZoomState,
     onZoomChange: (PdfZoomState) -> Unit,
+    onTap: () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // The fitted page (what ContentScale.Fit draws) is the reference for every clamp bound.
@@ -338,6 +488,7 @@ private fun ZoomablePage(
         val currentZoom = rememberUpdatedState(zoom)
         val currentLayout = rememberUpdatedState(layout)
         val currentOnZoomChange = rememberUpdatedState(onZoomChange)
+        val currentOnTap = rememberUpdatedState(onTap)
 
         Image(
             bitmap = remember(page) { page.asImageBitmap() },
@@ -357,10 +508,11 @@ private fun ZoomablePage(
                     )
                 }
                 .pointerInput(Unit) {
-                    // Double tap is the one-gesture way in and out of a zoom. A single tap has no
-                    // meaning in a reader, so this detector only listens for the pair; it never
-                    // consumes drags, which is why page turning still works underneath.
+                    // Double tap is the one-gesture way in and out of a zoom; a single tap toggles the
+                    // reading chrome (M3/T4). Neither of them consumes drags, which is why page
+                    // turning still works underneath.
                     detectTapGestures(
+                        onTap = { currentOnTap.value() },
                         onDoubleTap = { tap ->
                             currentOnZoomChange.value(
                                 currentZoom.value.doubleTapped(tap.x, tap.y, currentLayout.value),

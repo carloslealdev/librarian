@@ -24,6 +24,28 @@ abstract class BookDao {
     @Upsert
     abstract suspend fun upsertAll(books: List<BookEntity>)
 
+    /**
+     * Persists where the user is in one book (M3/T4, PRD R13): the resume page plus the two columns
+     * derived from it, so the library can show progress without opening the file again.
+     *
+     * Why a column UPDATE and not an upsert of the whole entity: the row already exists (it is being
+     * read) and the reader only knows reading state. Writing a full entity from the reader would let
+     * stale metadata from the screen overwrite what a concurrent rescan just discovered (S4).
+     *
+     * Why [lastOpenedEpochDay] is non-null here although the column is nullable: a write only happens
+     * while the user is reading the book, which is exactly when there *is* a last-opened day.
+     */
+    @Query(
+        "UPDATE books SET lastPage = :lastPage, progressPercent = :progressPercent, " +
+            "lastOpenedEpochDay = :lastOpenedEpochDay WHERE id = :bookId",
+    )
+    abstract suspend fun updateReadingPosition(
+        bookId: String,
+        lastPage: Int,
+        progressPercent: Int,
+        lastOpenedEpochDay: Long,
+    )
+
     @Query("DELETE FROM books WHERE id NOT IN (:keepIds)")
     abstract suspend fun deleteMissing(keepIds: List<String>)
 

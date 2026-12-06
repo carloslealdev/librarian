@@ -7,14 +7,21 @@ import dev.carlos.ereader.data.scan.LibraryScanner
 import dev.carlos.ereader.data.scan.ScanResult
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.BookFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
- * Single entry point the UI uses to read and write library data (M2: metadata only).
+ * Single entry point the UI uses to read and write library data (M2: metadata only, M3: reading
+ * position).
  *
  * Why a repository instead of the DAO directly: the screens must not know where the
  * data comes from (Room today, mock yesterday, maybe files later). It also keeps the
@@ -24,7 +31,52 @@ import kotlinx.coroutines.flow.map
 class BookRepository(
     private val bookDao: BookDao,
     private val scanner: LibraryScanner,
+    /**
+     * Scope for writes that must outlive the screen that started them.
+     *
+     * Why the repository owns a scope at all: leaving the reader disposes the composition, which
+     * cancels every coroutine the screen launched — including the final "this is the page I stopped
+     * on" write, the one write that must never be cancelled. `Dispatchers.IO` keeps SQLite off the
+     * main thread (PRD R26).
+     */
+    private val writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
+
+    /** One queued reading-position write; private because callers only ever describe a book state. */
+    private data class PositionWrite(
+        val bookId: String,
+        val lastPage: Int,
+        val progressPercent: Int,
+        val lastOpenedEpochDay: Long,
+    )
+
+    /**
+     * Writes are queued instead of fired in parallel so their **order is preserved**: the last page
+     * the user saw must be the last state in the row, and two concurrent coroutines would race on
+     * exactly that. A single consumer also means one DB writer, which Room likes.
+     */
+    private val positionWrites = Channel<PositionWrite>(Channel.UNLIMITED)
+
+    init {
+        writeScope.launch {
+            for (write in positionWrites) {
+                try {
+                    bookDao.updateReadingPosition(
+                        bookId = write.bookId,
+                        lastPage = write.lastPage,
+                        progressPercent = write.progressPercent,
+                        lastOpenedEpochDay = write.lastOpenedEpochDay,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    // Persisting the resume page is best effort: a failed write (for example the row
+                    // was deleted by a rescan while the reader was open) must not kill the single
+                    // consumer that every later page shares, or the whole feature dies silently.
+                }
+            }
+        }
+    }
 
     /** Library as the UI sees it, updated automatically on every DB change. */
     val books: Flow<List<Book>> = bookDao.observeAll().map { entities ->
@@ -62,6 +114,33 @@ class BookRepository(
     suspend fun replaceAll(entities: List<BookEntity>) {
         bookDao.replaceAll(entities)
     }
+
+    /**
+     * Queues the reading position of a book (M3/T4, PRD R13).
+     *
+     * Non-suspending on purpose: this is called from Compose effects, including the flush that runs
+     * while the reader is being disposed, where a suspending call could not be awaited anyway. The
+     * write itself happens on [writeScope], in the order the calls were made.
+     *
+     * [progressPercent] arrives already derived by the reader (it knows the document's page count);
+     * it is clamped here because this is the last place before the column, and the column is
+     * documented as 0..100 (the library screen renders it as a percentage).
+     */
+    fun saveReadingPosition(
+        bookId: String,
+        lastPage: Int,
+        progressPercent: Int,
+        lastOpenedEpochDay: Long,
+    ) {
+        positionWrites.trySend(
+            PositionWrite(
+                bookId = bookId,
+                lastPage = lastPage,
+                progressPercent = progressPercent.coerceIn(0, 100),
+                lastOpenedEpochDay = lastOpenedEpochDay,
+            ),
+        )
+    }
 }
 
 internal fun BookEntity.toUiModel(): Book = Book(
@@ -74,6 +153,7 @@ internal fun BookEntity.toUiModel(): Book = Book(
     format = BookFormat.valueOf(format),
     fileSizeLabel = formatFileSize(fileSizeBytes),
     progressPercent = progressPercent,
+    lastPage = lastPage,
     lastOpenedEpochDay = lastOpenedEpochDay,
     supported = supported,
     coverPath = coverPath,

@@ -20,6 +20,7 @@ import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
 import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
+import dev.carlos.ereader.ui.reader.rememberBookSnapshot
 import kotlinx.coroutines.launch
 
 /** Route table. Keeping it in one object prevents stringly-typed drift between call sites. */
@@ -79,12 +80,26 @@ fun EreaderNavHost() {
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getString(Routes.ARG_BOOK_ID)
             val state by libraryViewModel.uiState.collectAsState()
-            val book = state.books.find { it.id == bookId }
+            // M3/T4: the reader gets a *snapshot* of its book (follow-up from the T2 review). The
+            // library state is a Room Flow, so resolving the book reactively here would let a rescan
+            // rewrite the file's URI, or delete the row, while the reader is displaying it. The
+            // latch keeps the version the user tapped; only a process death re-resolves it.
+            val book = rememberBookSnapshot(bookId = bookId, books = state.books)
             // M3: PDF books get the real reader; EPUB keeps the stub until M4 ships its renderer.
             when (book?.format) {
                 BookFormat.PDF -> PdfReaderScreen(
                     book = book,
                     onBack = { navController.popBackStack() },
+                    // The screen decides *when* a position is worth writing (debounce while reading,
+                    // flush on exit); the repository decides *how* it is stored (S2, R13).
+                    onSaveReadingPosition = { update ->
+                        app.appContainer.bookRepository.saveReadingPosition(
+                            bookId = update.bookId,
+                            lastPage = update.lastPage,
+                            progressPercent = update.progressPercent,
+                            lastOpenedEpochDay = update.lastOpenedEpochDay,
+                        )
+                    },
                 )
 
                 else -> ReaderScreen(
