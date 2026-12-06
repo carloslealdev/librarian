@@ -46,6 +46,27 @@ abstract class BookDao {
         lastOpenedEpochDay: Long,
     )
 
+    /**
+     * Persists where the user is in one EPUB (M4/T3, PRD R13): the Readium locator blob plus the two
+     * columns derived from it, so the library can show progress without re-opening the file.
+     *
+     * Why a sibling of [updateReadingPosition] instead of one wider query: the two formats do not
+     * share a resume measure. A single `UPDATE` would have to write a `lastPage` for EPUBs (there is
+     * none — reflowable text has no pages) and a `locator` for PDFs (there is none either). One
+     * statement per format keeps both columns honest and makes a null locator impossible to write by
+     * accident. Ordering across the two is still guaranteed by the repository's single write queue.
+     */
+    @Query(
+        "UPDATE books SET locator = :locator, progressPercent = :progressPercent, " +
+            "lastOpenedEpochDay = :lastOpenedEpochDay WHERE id = :bookId",
+    )
+    abstract suspend fun updateEpubPosition(
+        bookId: String,
+        locator: String,
+        progressPercent: Int,
+        lastOpenedEpochDay: Long,
+    )
+
     @Query("DELETE FROM books WHERE id NOT IN (:keepIds)")
     abstract suspend fun deleteMissing(keepIds: List<String>)
 
@@ -59,8 +80,9 @@ abstract class BookDao {
      *
      * Reading state survives the replace (S4): rows that already exist with the same [BookEntity.id]
      * are read first and merged by [mergeReadingState], so a rescan refreshes metadata without
-     * resetting progress, last-opened day, resume page or "added" day. The read and the write must
-     * live in the same transaction, otherwise a concurrent rescan could merge against a stale row.
+     * resetting progress, last-opened day, resume page, EPUB locator or "added" day. The read and the
+     * write must live in the same transaction, otherwise a concurrent rescan could merge against a
+     * stale row.
      */
     @Transaction
     open suspend fun replaceAll(books: List<BookEntity>) {

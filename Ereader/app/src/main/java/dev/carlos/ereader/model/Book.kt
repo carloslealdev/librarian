@@ -31,8 +31,19 @@ data class Book(
      *
      * Mirrors the `books.lastPage` column. The reader clamps it to the document's page count before
      * using it, because a stored page can point past the end of a replaced (shorter) file.
+     *
+     * PDF only: reflowable EPUB text has no pages, so it resumes from [locator] instead (M4/T3).
      */
     val lastPage: Int = 0,
+    /**
+     * The EPUB resume position as Readium `Locator` JSON (M4/T3, S2/R13), or null when the book was
+     * never opened in the EPUB reader — in which case the reader starts at the beginning.
+     *
+     * A blob rather than a page because a reflowable position is text-relative: the same place is a
+     * different page at another font size or screen width. The reader is the only thing that can
+     * read it (it needs Readium's types), so the model carries it verbatim.
+     */
+    val locator: String? = null,
     /** Epoch day of the last reading session, used to pick "Continue reading". */
     val lastOpenedEpochDay: Long? = null,
     /** False when the file was detected as broken/unsupported (PRD R6). */

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -20,11 +21,13 @@ import androidx.compose.ui.platform.LocalContext
 import dev.carlos.ereader.model.Book
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.readium.navigator.web.reflowable.ReflowableWebRendition
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionController
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionFactory
+import org.readium.navigator.web.reflowable.ReflowableWebGoLocation
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionState
 import org.readium.navigator.web.reflowable.preferences.ReflowableWebPreferences
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -48,9 +51,10 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  * `dispose()`: whoever created the [Publication] must close it.
  *
  * @param mode the layout the user is reading in (S1); changes are applied to the live navigator.
- * @param onLocatorChanged T3 seam: receives the reading position as a Readium [Locator] whenever it
- *   changes (a reflowable position is text-relative, so it survives font/size changes; T3 persists
- *   it, T4/T5 reuse it). Unused in T2 — wired but not persisted, see the seams note in the screen.
+ * @param onLocatorChanged receives the reading position as a Readium [Locator] when it is worth
+ *   persisting (M4/T3): debounced while reading (a reflowable text reports a position on every scroll
+ *   frame) and always once on exit. The callback decides *where* it goes; this file only decides
+ *   *when* — the same split the PDF reader uses.
  */
 @Composable
 internal fun EpubReaderHost(
@@ -73,7 +77,11 @@ internal fun EpubReaderHost(
     val result by produceState<EpubOpenResult>(initialValue = EpubOpenResult.Loading, book.uri) {
         var opened: EpubOpenResult? = null
         try {
-            opened = opener.open(book.uri, mode)
+            // S2/R13 restore: the stored locator is handed to the navigator at creation time, so the
+            // first laid-out page is already the page the user left. Doing it here (rather than
+            // scrolling after the fact) is what makes a resume exact: a reflowable book re-laid out
+            // for this screen size has no meaningful "page number" to jump to.
+            opened = opener.open(book.uri, mode, storedLocator = book.locator)
             value = opened
         } finally {
             // Verifier advisory A2 (M4/T1), second cancellation window: if this coroutine is
@@ -110,7 +118,17 @@ internal fun EpubReaderHost(
 }
 
 /**
- * The live rendition plus the two observation effects it needs.
+ * How long the reader waits after a position change before writing it to the database.
+ *
+ * Matches the PDF reader's window on purpose: both readers persist on the same rhythm, and 500 ms is
+ * longer than a scroll settles but far shorter than reading a page — so a normal reader still stores
+ * every position they actually stop at.
+ */
+private const val POSITION_WRITE_DEBOUNCE_MS = 500L
+
+/**
+ * The live rendition plus the effects it needs: the reading-mode preference, the position observer
+ * and its write policy.
  *
  * Split from its caller so the [DisposableEffect] above cannot be recomposed away by a preference
  * change: the publication's lifetime and the navigator's configuration are different concerns.
@@ -143,17 +161,43 @@ private fun ReadyRendition(
         }
     }
 
-    // T3 seam: the position the user is reading, re-emitted whenever Readium updates it. Nothing is
-    // persisted in T2 (T3 owns the Room column and the save/restore policy); the hook exists so T3
-    // does not have to reach into the navigator from the navigation graph.
+    // T3 persistence policy (S2/R13), part 1: debounce while reading. Readium reports a location on
+    // every layout/scroll update, so writing each one would mean dozens of UPDATEs per second and a
+    // re-emission of the whole `books` table each time. Keying the effect on the locator *value* also
+    // de-duplicates: a data class that did not change does not restart the effect, so an idle book
+    // writes nothing.
     //
-    // The callback is read through a holder because the collector outlives a recomposition: keying
-    // the effect on the lambda would restart the flow every time the caller passed a new instance.
+    // Part 2: flush on exit. Leaving the reader cancels the debounce above, so without this the last
+    // half second of reading would be lost — exactly the position the user expects to resume at.
+    // The callback is non-suspending for that reason: it hands the write to a repository-owned scope
+    // that outlives this composition.
+    val latestLocator = remember(renditionState) { mutableStateOf<Locator?>(null) }
+    val savedLocator = remember(renditionState) { mutableStateOf<Locator?>(null) }
+
     val currentOnLocatorChanged = rememberUpdatedState(onLocatorChanged)
     LaunchedEffect(controller) {
         val navigator = controller ?: return@LaunchedEffect
         snapshotFlow { navigator.location }
-            .collect { location -> currentOnLocatorChanged.value(location.toLocator()) }
+            .collect { location -> latestLocator.value = location.toLocator() }
+    }
+
+    LaunchedEffect(latestLocator.value) {
+        val locator = latestLocator.value ?: return@LaunchedEffect
+        delay(POSITION_WRITE_DEBOUNCE_MS)
+        if (locator != savedLocator.value) {
+            savedLocator.value = locator
+            currentOnLocatorChanged.value(locator)
+        }
+    }
+
+    DisposableEffect(renditionState) {
+        onDispose {
+            val locator = latestLocator.value
+            if (locator != null && locator != savedLocator.value) {
+                savedLocator.value = locator
+                currentOnLocatorChanged.value(locator)
+            }
+        }
     }
 
     ReflowableWebRendition(
@@ -224,8 +268,14 @@ internal class ReadiumEpubOpener(
      *
      * @param mode initial reading mode (S1): it is baked into the navigator's first preferences so
      *   the book never flashes in the other layout before the screen's effect catches up.
+     * @param storedLocator the `books.locator` blob (S2/R13): the position the book resumes at. Null
+     *   (never opened, or an unreadable blob) means "start at the beginning".
      */
-    suspend fun open(uri: String, mode: EpubReadingMode): EpubOpenResult = withContext(Dispatchers.IO) {
+    suspend fun open(
+        uri: String,
+        mode: EpubReadingMode,
+        storedLocator: String? = null,
+    ): EpubOpenResult = withContext(Dispatchers.IO) {
         if (uri.isBlank()) return@withContext EpubOpenResult.Failed(EpubOpenFailure.MISSING_URI)
 
         // SAF hands us the URI as a string in the Book row; Readium wants an absolute,
@@ -262,9 +312,15 @@ internal class ReadiumEpubOpener(
 
             // Positions are computed here (I/O heavy: it walks the whole book), which is why this
             // whole function runs on Dispatchers.IO.
+            //
+            // `initialLocation` is the resume (S2/R13): the navigator is created *at* the stored
+            // position instead of being told to go there afterwards, which is what keeps a resume
+            // exact — a reflowable position has no page to scroll to.
             val renditionState = factory
                 .createRenditionState(
                     initialPreferences = ReflowableWebPreferences(scroll = mode.isScroll),
+                    initialLocation = EpubLocatorJson.decode(storedLocator)
+                        ?.let(::ReflowableWebGoLocation),
                 )
                 .getOrNull()
                 ?: return@withContext EpubOpenResult.Failed(EpubOpenFailure.RENDITION_UNAVAILABLE)

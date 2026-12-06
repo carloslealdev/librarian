@@ -26,6 +26,7 @@ class ReadingStateMergeTest {
         assertEquals(0, merged.progressPercent)
         assertEquals(null, merged.lastOpenedEpochDay)
         assertEquals(0, merged.lastPage)
+        assertEquals(null, merged.locator)
     }
 
     @Test
@@ -35,6 +36,7 @@ class ReadingStateMergeTest {
             progressPercent = 42,
             lastOpenedEpochDay = 20_400L,
             lastPage = 17,
+            locator = EPUB_LOCATOR,
         )
 
         val merged = mergeReadingState(scanned, existing)
@@ -43,6 +45,9 @@ class ReadingStateMergeTest {
         assertEquals(42, merged.progressPercent)
         assertEquals(20_400L, merged.lastOpenedEpochDay)
         assertEquals(17, merged.lastPage)
+        // The EPUB position is reading state too (M4/T3): a rescan must not drop it, or every
+        // scanned book would reopen at page one and "resume exactly" (R13) would hold only by luck.
+        assertEquals(EPUB_LOCATOR, merged.locator)
         // "Added" means first seen, so a rescan must not pretend the book is new.
         assertEquals(19_000L, merged.addedAtEpochDay)
     }
@@ -112,6 +117,33 @@ class ReadingStateMergeTest {
     }
 
     @Test
+    fun `an epub book without a stored locator stays without one`() {
+        val scanned = scannedEntity(id = "known-book").copy(format = BookFormat.EPUB.name)
+        val existing = scannedEntity(id = "known-book").copy(
+            format = BookFormat.EPUB.name,
+            progressPercent = 0,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        // Never opened in the EPUB reader: the column keeps its default and the reader starts at
+        // the beginning, which it reads as "no stored position" (null), not as "position 0".
+        assertEquals(null, merged.locator)
+    }
+
+    @Test
+    fun `the scanned locator never overrides the stored one`() {
+        // The scanner cannot know a reading position, but the merge must not depend on that: if a
+        // future scan ever produced a locator, the user's own position still wins.
+        val scanned = scannedEntity(id = "known-book").copy(locator = "/OEBPS/chapter1.xhtml")
+        val existing = scannedEntity(id = "known-book").copy(locator = EPUB_LOCATOR)
+
+        val merged = mergeReadingState(scanned, existing)
+
+        assertEquals(EPUB_LOCATOR, merged.locator)
+    }
+
+    @Test
     fun `merge does not mutate its inputs`() {
         val scanned = scannedEntity(id = "known-book")
         val existing = scannedEntity(id = "known-book").copy(progressPercent = 42, lastPage = 17)
@@ -123,6 +155,13 @@ class ReadingStateMergeTest {
         assertEquals(0, scanned.lastPage)
         assertEquals(42, existing.progressPercent)
         assertEquals(17, existing.lastPage)
+    }
+
+    private companion object {
+        /** A realistic Readium locator blob, as the EPUB reader stores it (M4/T3, S2). */
+        const val EPUB_LOCATOR =
+            """{"href":"/OEBPS/chapter3.xhtml","type":"application/xhtml+xml",""" +
+                """"locations":{"progression":0.42,"totalProgression":0.42}}"""
     }
 
     /** A row as the scanner produces it: fresh metadata, no reading state yet. */

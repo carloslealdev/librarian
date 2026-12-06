@@ -7,7 +7,8 @@ import androidx.room.PrimaryKey
  * One row per book in the local database (PRD R25).
  *
  * Progress, bookmarks and highlights land with the readers (M3/M4); the columns below cover
- * the M2 library needs (PRD R3) plus the M3 reading position (S2).
+ * the M2 library needs (PRD R3), the M3 PDF reading position and the M4 EPUB reading position
+ * (S2).
  */
 @Entity(tableName = "books")
 data class BookEntity(
@@ -33,6 +34,19 @@ data class BookEntity(
      * (M4) read this as a page index only if it is meaningful to them.
      */
     val lastPage: Int = 0,
+    /**
+     * The EPUB resume position as Readium `Locator` JSON (M4/T3, S2, PRD R13).
+     *
+     * Why a serialized Locator and not a page number: reflowable text has no pages. The same
+     * position is a different page at a different font size or screen width, so the only value that
+     * survives a reflow is the text-relative one Readium itself produces. Null means "never opened
+     * in the EPUB reader", which is a genuinely different state from "at the beginning" of a PDF
+     * (that is `lastPage = 0`), and it is why the column is nullable.
+     *
+     * Stored as TEXT rather than a typed JSON column: Room would only echo the string back, and the
+     * blob belongs to Readium — its shape is a library detail we do not want to mirror in SQL.
+     */
+    val locator: String? = null,
     /** False for DRM-protected files: shown as unsupported (OQ5). */
     val supported: Boolean = true,
     val addedAtEpochDay: Long,

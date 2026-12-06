@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import dev.carlos.ereader.data.local.EreaderDatabase
 import dev.carlos.ereader.data.local.MIGRATION_1_2
+import dev.carlos.ereader.data.local.MIGRATION_2_3
 import dev.carlos.ereader.data.scan.LibraryScanner
 
 /**
@@ -30,7 +31,7 @@ class AppContainer(context: Context) {
         appContext,
         EreaderDatabase::class.java,
         "ereader.db",
-    ).addMigrations(MIGRATION_1_2).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 
     private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
 

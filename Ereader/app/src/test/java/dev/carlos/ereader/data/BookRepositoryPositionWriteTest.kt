@@ -54,6 +54,15 @@ class BookRepositoryPositionWriteTest {
         )
     }
 
+    private fun BookRepository.saveEpub(locator: String, progressPercent: Int = 0) {
+        saveEpubPosition(
+            bookId = "book-1",
+            locator = locator,
+            progressPercent = progressPercent,
+            lastOpenedEpochDay = 20_612,
+        )
+    }
+
     @Test
     fun `one hundred queued writes reach the row in the order they were enqueued`() {
         val repository = repository()
@@ -127,6 +136,55 @@ class BookRepositoryPositionWriteTest {
     }
 
     @Test
+    fun `an epub position write carries the locator and its derived progress`() {
+        val repository = repository()
+
+        repository.saveEpub(locator = EPUB_LOCATOR, progressPercent = 42)
+
+        assertTrue("the epub write never reached the DAO", dao.awaitRecordedEpubWrites(1))
+        val write = dao.recordedEpubWrites().single()
+        // The blob is the resume position itself (S2/R13): losing or rewriting it means the reader
+        // reopens somewhere else, which no other test would notice.
+        assertEquals(EPUB_LOCATOR, write.locator)
+        assertEquals(42, write.progressPercent)
+        assertEquals(20_612L, write.lastOpenedEpochDay)
+    }
+
+    @Test
+    fun `epub progress is clamped to zero and one hundred before the column`() {
+        val repository = repository()
+
+        listOf(-5, 150, 0, 100).forEach { percent ->
+            repository.saveEpub(locator = EPUB_LOCATOR, progressPercent = percent)
+        }
+
+        assertTrue(dao.awaitRecordedEpubWrites(4))
+        // Same rule as the PDF path: the column feeds a percentage bar, so an out-of-range value
+        // would paint outside the track. Clamping must not touch the locator either.
+        assertEquals(listOf(0, 100, 0, 100), dao.recordedEpubWrites().map { it.progressPercent })
+        assertEquals(
+            listOf(EPUB_LOCATOR, EPUB_LOCATOR, EPUB_LOCATOR, EPUB_LOCATOR),
+            dao.recordedEpubWrites().map { it.locator },
+        )
+    }
+
+    @Test
+    fun `pdf and epub writes share one ordered queue`() {
+        val repository = repository()
+
+        // Interleaved on purpose: both formats go through the same single consumer, so the order
+        // of the calls is the order of the writes. That is what makes "the last position wins"
+        // true even if a screen hands over a PDF page and an EPUB locator back to back.
+        repository.save(page = 7)
+        repository.saveEpub(locator = EPUB_LOCATOR, progressPercent = 42)
+        repository.save(page = 8)
+
+        assertTrue(dao.awaitRecordedWrites(2))
+        assertTrue(dao.awaitRecordedEpubWrites(1))
+        assertEquals(listOf("page:7", "epub:42", "page:8"), dao.recordedEvents())
+    }
+
+    @Test
     fun `a plain caller without a coroutine can enqueue a write`() {
         // No runBlocking, no coroutine scope in the test: this is the reader being disposed, where
         // there is nothing left to launch a coroutine from. It must still persist the page.
@@ -172,6 +230,13 @@ class BookRepositoryPositionWriteTest {
             pages.filter { it >= 1_000 },
         )
     }
+
+    private companion object {
+        /** A Readium locator blob as the EPUB reader serializes it (M4/T3, S2). */
+        const val EPUB_LOCATOR =
+            """{"href":"/OEBPS/chapter3.xhtml","type":"application/xhtml+xml",""" +
+                """"locations":{"progression":0.42,"totalProgression":0.42}}"""
+    }
 }
 
 /**
@@ -181,6 +246,9 @@ class BookRepositoryPositionWriteTest {
  * drops), not Room, so a database would add an instrumented dependency and slow tests without adding
  * evidence. [failNextWrites] simulates the failures a device has — the row deleted by a rescan while
  * the reader is open, or a database that momentarily refuses the write.
+ *
+ * Both write kinds (the PDF page and the EPUB locator) are recorded, plus one shared event log, so a
+ * test can assert that they really do travel through the same ordered consumer.
  */
 private class RecordingDao : BookDao() {
 
@@ -191,9 +259,18 @@ private class RecordingDao : BookDao() {
         val lastOpenedEpochDay: Long,
     )
 
+    data class EpubPosition(
+        val bookId: String,
+        val locator: String,
+        val progressPercent: Int,
+        val lastOpenedEpochDay: Long,
+    )
+
     private val lock = ReentrantLock()
     private val written = lock.newCondition()
     private val records = mutableListOf<Position>()
+    private val epubRecords = mutableListOf<EpubPosition>()
+    private val events = mutableListOf<String>()
     private val remainingFailures = AtomicInteger(0)
 
     /** Makes the next [count] writes throw, as a failing database would. */
@@ -204,20 +281,35 @@ private class RecordingDao : BookDao() {
     /** Every position that reached the DAO, in call order. */
     fun recordedWrites(): List<Position> = lock.withLock { records.toList() }
 
+    /** Every EPUB position that reached the DAO, in call order. */
+    fun recordedEpubWrites(): List<EpubPosition> = lock.withLock { epubRecords.toList() }
+
+    /** Both kinds in one list ("page:7", "epub:42"), in the order the queue handed them over. */
+    fun recordedEvents(): List<String> = lock.withLock { events.toList() }
+
     /**
-     * Blocks until [count] writes reached the DAO, or returns false when [timeoutMs] elapsed.
+     * Blocks until [count] page writes reached the DAO, or returns false when [timeoutMs] elapsed.
      *
      * A condition + deadline instead of a polling sleep: the test finishes as soon as the consumer
      * is done, and a hung consumer fails the assertion instead of hanging the build.
      */
     fun awaitRecordedWrites(count: Int, timeoutMs: Long = 10_000L): Boolean = lock.withLock {
+        awaitUntil(timeoutMs) { records.size >= count }
+    }
+
+    /** The [awaitRecordedWrites] counterpart for the EPUB locator writes. */
+    fun awaitRecordedEpubWrites(count: Int, timeoutMs: Long = 10_000L): Boolean = lock.withLock {
+        awaitUntil(timeoutMs) { epubRecords.size >= count }
+    }
+
+    private fun awaitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (records.size < count) {
+        while (!condition()) {
             val remaining = deadline - System.nanoTime()
-            if (remaining <= 0L) return@withLock false
+            if (remaining <= 0L) return false
             written.awaitNanos(remaining)
         }
-        true
+        return true
     }
 
     override fun observeAll(): Flow<List<BookEntity>> = flowOf(emptyList())
@@ -236,12 +328,31 @@ private class RecordingDao : BookDao() {
         progressPercent: Int,
         lastOpenedEpochDay: Long,
     ) {
-        if (remainingFailures.getAndUpdate { left -> if (left > 0) left - 1 else 0 } > 0) {
-            throw IllegalStateException("simulated database failure")
-        }
+        failWhenConfigured()
         lock.withLock {
             records += Position(bookId, lastPage, progressPercent, lastOpenedEpochDay)
+            events += "page:$lastPage"
             written.signalAll()
+        }
+    }
+
+    override suspend fun updateEpubPosition(
+        bookId: String,
+        locator: String,
+        progressPercent: Int,
+        lastOpenedEpochDay: Long,
+    ) {
+        failWhenConfigured()
+        lock.withLock {
+            epubRecords += EpubPosition(bookId, locator, progressPercent, lastOpenedEpochDay)
+            events += "epub:$progressPercent"
+            written.signalAll()
+        }
+    }
+
+    private fun failWhenConfigured() {
+        if (remainingFailures.getAndUpdate { left -> if (left > 0) left - 1 else 0 } > 0) {
+            throw IllegalStateException("simulated database failure")
         }
     }
 }

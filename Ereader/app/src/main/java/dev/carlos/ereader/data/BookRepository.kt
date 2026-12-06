@@ -73,13 +73,35 @@ class BookRepository internal constructor(
         writeScope = writeScope,
     )
 
-    /** One queued reading-position write; private because callers only ever describe a book state. */
-    private data class PositionWrite(
-        val bookId: String,
-        val lastPage: Int,
-        val progressPercent: Int,
-        val lastOpenedEpochDay: Long,
-    )
+    /**
+     * One queued reading-position write; private because callers only ever describe a book state.
+     *
+     * Two kinds because the two formats resume by different measures (S2): a PDF by page, an EPUB by
+     * a text-relative Readium Locator. Both go through the *same* queue: it makes "the last position
+     * the user saw is the last state in the row" true regardless of format, keeps a single DB writer
+     * (which Room prefers) and keeps the failure sink of a lost write in one place.
+     */
+    private sealed interface PositionWrite {
+        val bookId: String
+        val progressPercent: Int
+        val lastOpenedEpochDay: Long
+
+        /** A PDF page (M3): the resume measure is the page index. */
+        data class Page(
+            override val bookId: String,
+            val lastPage: Int,
+            override val progressPercent: Int,
+            override val lastOpenedEpochDay: Long,
+        ) : PositionWrite
+
+        /** An EPUB position (M4/T3): the resume measure is the serialized Readium Locator. */
+        data class Locator(
+            override val bookId: String,
+            val locatorJson: String,
+            override val progressPercent: Int,
+            override val lastOpenedEpochDay: Long,
+        ) : PositionWrite
+    }
 
     /**
      * Writes are queued instead of fired in parallel so their **order is preserved**: the last page
@@ -92,12 +114,21 @@ class BookRepository internal constructor(
         writeScope.launch {
             for (write in positionWrites) {
                 try {
-                    bookDao.updateReadingPosition(
-                        bookId = write.bookId,
-                        lastPage = write.lastPage,
-                        progressPercent = write.progressPercent,
-                        lastOpenedEpochDay = write.lastOpenedEpochDay,
-                    )
+                    when (write) {
+                        is PositionWrite.Page -> bookDao.updateReadingPosition(
+                            bookId = write.bookId,
+                            lastPage = write.lastPage,
+                            progressPercent = write.progressPercent,
+                            lastOpenedEpochDay = write.lastOpenedEpochDay,
+                        )
+
+                        is PositionWrite.Locator -> bookDao.updateEpubPosition(
+                            bookId = write.bookId,
+                            locator = write.locatorJson,
+                            progressPercent = write.progressPercent,
+                            lastOpenedEpochDay = write.lastOpenedEpochDay,
+                        )
+                    }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Exception) {
@@ -137,8 +168,9 @@ class BookRepository internal constructor(
      * library on the same pass that finds new ones. Warnings are published even when the result
      * is empty: an unreadable folder must still tell the user what happened.
      *
-     * Reading state (progress, last opened, resume page) is preserved by the merge inside
-     * [BookDao.replaceAll]: a rescan refreshes metadata, it never resets what the user has read (S4).
+     * Reading state (progress, last opened, resume page and EPUB locator) is preserved by the merge
+     * inside [BookDao.replaceAll]: a rescan refreshes metadata, it never resets what the user has
+     * read (S4).
      */
     suspend fun rescan(treeUri: Uri): ScanResult {
         val result = scanLibrary(treeUri)
@@ -170,9 +202,37 @@ class BookRepository internal constructor(
         lastOpenedEpochDay: Long,
     ) {
         positionWrites.trySend(
-            PositionWrite(
+            PositionWrite.Page(
                 bookId = bookId,
                 lastPage = lastPage,
+                progressPercent = progressPercent.coerceIn(0, 100),
+                lastOpenedEpochDay = lastOpenedEpochDay,
+            ),
+        )
+    }
+
+    /**
+     * Queues the reading position of an EPUB (M4/T3, PRD R13).
+     *
+     * Same contract as [saveReadingPosition] — non-suspending, ordered, best effort — but the resume
+     * measure is the Readium Locator JSON the reader produced, because a reflowable position is not a
+     * page: the same place is a different page at another font size or screen width, so a page index
+     * would silently break "reopen = resume exactly" the moment the user changed a layout setting —
+     * and S3 (T5) adds exactly those settings.
+     *
+     * [progressPercent] is derived by the reader from the locator's own `totalProgression` (see
+     * EpubReadingPosition) and clamped again here, because this is the last place before the column.
+     */
+    fun saveEpubPosition(
+        bookId: String,
+        locator: String,
+        progressPercent: Int,
+        lastOpenedEpochDay: Long,
+    ) {
+        positionWrites.trySend(
+            PositionWrite.Locator(
+                bookId = bookId,
+                locatorJson = locator,
                 progressPercent = progressPercent.coerceIn(0, 100),
                 lastOpenedEpochDay = lastOpenedEpochDay,
             ),
@@ -202,6 +262,9 @@ internal fun BookEntity.toUiModel(): Book = Book(
     fileSizeLabel = formatFileSize(fileSizeBytes),
     progressPercent = progressPercent,
     lastPage = lastPage,
+    // The EPUB reader resumes from this blob (S2): without it here, the reader would always start
+    // at the beginning even though the column held the right position.
+    locator = locator,
     lastOpenedEpochDay = lastOpenedEpochDay,
     supported = supported,
     coverPath = coverPath,

@@ -38,6 +38,7 @@ class BookEntityMappingTest {
         lastPage: Int = 0,
         progressPercent: Int = 0,
         lastOpenedEpochDay: Long? = null,
+        locator: String? = null,
     ) = BookEntity(
         id = "book-1",
         uri = "content://books/dune.pdf",
@@ -50,6 +51,7 @@ class BookEntityMappingTest {
         progressPercent = progressPercent,
         lastOpenedEpochDay = lastOpenedEpochDay,
         lastPage = lastPage,
+        locator = locator,
         supported = true,
         addedAtEpochDay = 20_612_05L,
     )
@@ -70,6 +72,22 @@ class BookEntityMappingTest {
     }
 
     @Test
+    fun `the stored epub locator reaches the reader`() {
+        val book = entity(locator = EPUB_LOCATOR).toUiModel()
+
+        // The EPUB reader resumes from this blob (S2/R13): if the mapping dropped it, every EPUB
+        // would reopen at the beginning while the column still held the right value.
+        assertEquals(EPUB_LOCATOR, book.locator)
+    }
+
+    @Test
+    fun `a book without a stored locator maps to no locator`() {
+        val book = entity().toUiModel()
+
+        assertEquals(null, book.locator)
+    }
+
+    @Test
     fun `file facts still map as before`() {
         val book = entity().toUiModel()
 
@@ -79,5 +97,12 @@ class BookEntityMappingTest {
         assertEquals(BookFormat.PDF, book.format)
         assertEquals("1.2 MB", book.fileSizeLabel)
         assertEquals("/covers/book-1.jpg", book.coverPath)
+    }
+
+    private companion object {
+        /** A Readium locator blob, the shape the EPUB reader writes into the column (M4/T3). */
+        const val EPUB_LOCATOR =
+            """{"href":"/OEBPS/chapter3.xhtml","type":"application/xhtml+xml",""" +
+                """"locations":{"progression":0.42,"totalProgression":0.42}}"""
     }
 }
