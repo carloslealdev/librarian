@@ -1,6 +1,7 @@
 package dev.carlos.ereader.data
 
 import android.net.Uri
+import android.util.Log
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.scan.LibraryScanner
@@ -28,9 +29,17 @@ import kotlinx.coroutines.launch
  * entity-to-UI-model mapping in one place, and now it owns the scan pipeline
  * (scan -> persist -> publish warnings) so the UI never talks to the scanner itself.
  */
-class BookRepository(
+class BookRepository internal constructor(
     private val bookDao: BookDao,
-    private val scanner: LibraryScanner,
+    /**
+     * "Scan the granted folder", the only capability [rescan] needs from [LibraryScanner].
+     *
+     * Why a function type instead of the scanner itself: [LibraryScanner] needs a `Context`, which
+     * JVM unit tests do not have, and the interesting part of this class — the single-consumer write
+     * queue below — never scans. The seam keeps production wiring unchanged (see the secondary
+     * constructor) instead of pushing a Context or a reflection trick into the tests.
+     */
+    private val scanLibrary: suspend (Uri) -> ScanResult,
     /**
      * Scope for writes that must outlive the screen that started them.
      *
@@ -40,7 +49,29 @@ class BookRepository(
      * main thread (PRD R26).
      */
     private val writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /**
+     * Sink for a reading-position write that could not be persisted (see the consumer below).
+     *
+     * Why it is a parameter and not a direct [Log] call: `android.util.Log` does not exist in JVM
+     * unit tests (every call throws "not mocked"), and the failure path is precisely what those
+     * tests have to exercise. Production keeps the default; tests observe what was reported.
+     */
+    private val logWriteFailure: (Exception) -> Unit = ::logPositionWriteFailure,
 ) {
+
+    /**
+     * Production wiring (see [AppContainer]): the app has exactly one scanner, so the seam above
+     * stays internal and every caller keeps passing a [LibraryScanner].
+     */
+    constructor(
+        bookDao: BookDao,
+        scanner: LibraryScanner,
+        writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this(
+        bookDao = bookDao,
+        scanLibrary = { treeUri -> scanner.scan(treeUri) },
+        writeScope = writeScope,
+    )
 
     /** One queued reading-position write; private because callers only ever describe a book state. */
     private data class PositionWrite(
@@ -73,6 +104,12 @@ class BookRepository(
                     // Persisting the resume page is best effort: a failed write (for example the row
                     // was deleted by a rescan while the reader was open) must not kill the single
                     // consumer that every later page shares, or the whole feature dies silently.
+                    //
+                    // It is reported, though: a swallowed failure means the user's page is simply
+                    // gone on reopen, days later, with no trace and no way to tell when or why it
+                    // happened. Best effort must still be observable (logcat is the only witness a
+                    // real device gives us), otherwise the loss is undebuggable.
+                    logWriteFailure(error)
                 }
             }
         }
@@ -104,7 +141,7 @@ class BookRepository(
      * [BookDao.replaceAll]: a rescan refreshes metadata, it never resets what the user has read (S4).
      */
     suspend fun rescan(treeUri: Uri): ScanResult {
-        val result = scanner.scan(treeUri)
+        val result = scanLibrary(treeUri)
         replaceAll(result.books)
         _scanWarnings.value = result.warnings
         return result
@@ -141,6 +178,17 @@ class BookRepository(
             ),
         )
     }
+}
+
+/**
+ * The production [BookRepository.logWriteFailure]: logcat, with the throwable attached.
+ *
+ * Why a best-effort write still gets a log line: a dropped position write shows up only as "the
+ * reader forgot my page" days later, and a page that disappears without a trace cannot be debugged
+ * on a device no debugger is attached to.
+ */
+private fun logPositionWriteFailure(error: Exception) {
+    Log.w("BookRepository", "Reading position not saved; reopening this book resumes earlier", error)
 }
 
 internal fun BookEntity.toUiModel(): Book = Book(
