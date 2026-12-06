@@ -39,4 +39,14 @@ class EpubReadingModeTest {
             EpubReadingMode.PAGINATED.toggled().toggled(),
         )
     }
+
+    @Test
+    fun `the mode persisted as a scroll flag maps back to the same mode`() {
+        // M4/T5: the mode now lives in DataStore as the plain `scroll` flag Readium itself uses, so
+        // this round trip is what a reopened book (and a changed setting) actually goes through.
+        assertEquals(EpubReadingMode.SCROLL, EpubReadingMode.fromScroll(isScroll = true))
+        assertEquals(EpubReadingMode.PAGINATED, EpubReadingMode.fromScroll(isScroll = false))
+        assertEquals(EpubReadingMode.PAGINATED, EpubReadingMode.fromScroll(EpubReadingMode.PAGINATED.isScroll))
+        assertEquals(EpubReadingMode.SCROLL, EpubReadingMode.fromScroll(EpubReadingMode.SCROLL.isScroll))
+    }
 }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.carlos.ereader.data.ReaderSettings
 import dev.carlos.ereader.model.Book
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,7 +32,6 @@ import org.readium.navigator.web.reflowable.ReflowableWebRenditionController
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionFactory
 import org.readium.navigator.web.reflowable.ReflowableWebGoLocation
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionState
-import org.readium.navigator.web.reflowable.preferences.ReflowableWebPreferences
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
@@ -50,11 +50,12 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  *
  * Split from [EpubReaderScreen] on purpose: this file is the *engine* side (open a file, keep one
  * publication alive, close it exactly once, apply preferences) while the screen file is the *chrome*
- * side (title, back, mode toggle, error layout). The split is what makes the lifecycle rules below
- * readable — and the lifecycle is the fragile part, since the alpha navigator (M4/L3-c) has no
- * `dispose()`: whoever created the [Publication] must close it.
+ * side (title, back, mode toggle, settings sheet, error layout). The split is what makes the lifecycle
+ * rules below readable — and the lifecycle is the fragile part, since the alpha navigator (M4/L3-c) has
+ * no `dispose()`: whoever created the [Publication] must close it.
  *
- * @param mode the layout the user is reading in (S1); changes are applied to the live navigator.
+ * @param settings the reading settings (M4/T5, S3): used as the navigator's *initial* preferences and
+ *   re-applied whenever they change, so the settings sheet restyles the book without reopening it.
  * @param navigationState the S4 seam: filled here with the publication's table of contents and the
  *   live position, and called back into when the user picks a chapter or drags the slider. Never
  *   null: the screen owns the instance, so the drawer and the slider stay mounted through the loading
@@ -67,7 +68,7 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
 @Composable
 internal fun EpubReaderHost(
     book: Book,
-    mode: EpubReadingMode,
+    settings: ReaderSettings,
     navigationState: EpubNavigationState,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
@@ -90,7 +91,12 @@ internal fun EpubReaderHost(
             // first laid-out page is already the page the user left. Doing it here (rather than
             // scrolling after the fact) is what makes a resume exact: a reflowable book re-laid out
             // for this screen size has no meaningful "page number" to jump to.
-            opened = opener.open(book.uri, mode, storedLocator = book.locator)
+            //
+            // M4/T5: the settings travel with the open, so the first frame is already styled with the
+            // user's font size and theme. A settings change that happens while the book is still
+            // opening is picked up by the live effect in `ReadyRendition` right after, so capturing the
+            // value here cannot leave the book permanently out of date.
+            opened = opener.open(book.uri, settings = settings, storedLocator = book.locator)
             value = opened
         } finally {
             // Verifier advisory A2 (M4/T1), second cancellation window: if this coroutine is
@@ -120,7 +126,7 @@ internal fun EpubReaderHost(
         is EpubOpenResult.Ready -> ReadyRendition(
             renditionState = state.renditionState,
             publication = state.publication,
-            mode = mode,
+            settings = settings,
             navigationState = navigationState,
             onLocatorChanged = onLocatorChanged,
             modifier = modifier,
@@ -148,7 +154,7 @@ private const val POSITION_WRITE_DEBOUNCE_MS = 500L
 @Composable
 private fun ReadyRendition(
     renditionState: ReflowableWebRenditionState,
-    mode: EpubReadingMode,
+    settings: ReaderSettings,
     publication: Publication,
     navigationState: EpubNavigationState,
     onLocatorChanged: (Locator) -> Unit,
@@ -163,15 +169,22 @@ private fun ReadyRendition(
         snapshotFlow { renditionState.controller }.collect { value = it }
     }
 
-    // S1: the reading mode is a navigator preference, not a second navigator. Readium resolves the
-    // preferences into the CSS/layout it serves, so writing the flag is what switches a live book
-    // between a pager and a scroller — no reopen, and the reading position is preserved.
-    LaunchedEffect(controller, mode) {
+    // S1 + S3: the reading settings — mode included, because the paginated/scroll flag is a navigator
+    // preference like the font size and the theme (see EpubReadiumPreferences).
+    //
+    // WHY one effect for all of them: Readium resolves the preferences into the CSS and the layout it
+    // serves, so every change is the same operation: hand the navigator a complete snapshot. Assigning
+    // it is what switches a live book between a pager and a scroller, or between two font sizes, with no
+    // reopen and without losing the position (the locator is untouched by a restyle).
+    //
+    // The equality check keeps an unrelated recomposition from re-styling the book: Readium re-lays out
+    // the text on every assignment, so writing an identical value would be a visible flicker on a large
+    // book.
+    LaunchedEffect(controller, settings) {
         val navigator = controller ?: return@LaunchedEffect
-        // Assigning an identical value would be a no-op state write, but skipping it keeps the
-        // "only the user's own toggle reflows the text" property visible in the debugger.
-        if (navigator.preferences.scroll != mode.isScroll) {
-            navigator.preferences = navigator.preferences.copy(scroll = mode.isScroll)
+        val target = settings.toReadiumPreferences()
+        if (navigator.preferences != target) {
+            navigator.preferences = target
         }
     }
 
@@ -401,14 +414,16 @@ internal class ReadiumEpubOpener(
     /**
      * Opens [uri] and, on success, hands back a publication the caller owns.
      *
-     * @param mode initial reading mode (S1): it is baked into the navigator's first preferences so
-     *   the book never flashes in the other layout before the screen's effect catches up.
+     * @param settings the reading settings (M4/T5, S3): they are baked into the navigator's *first*
+     *   preferences, so the book never flashes in the publisher's styling before the screen's effect
+     *   catches up. This includes the reading mode (S1) — paginated is not a special case, it is just
+     *   `scroll = false`.
      * @param storedLocator the `books.locator` blob (S2/R13): the position the book resumes at. Null
      *   (never opened, or an unreadable blob) means "start at the beginning".
      */
     suspend fun open(
         uri: String,
-        mode: EpubReadingMode,
+        settings: ReaderSettings,
         storedLocator: String? = null,
     ): EpubOpenResult = withContext(Dispatchers.IO) {
         if (uri.isBlank()) return@withContext EpubOpenResult.Failed(EpubOpenFailure.MISSING_URI)
@@ -453,7 +468,7 @@ internal class ReadiumEpubOpener(
             // exact — a reflowable position has no page to scroll to.
             val renditionState = factory
                 .createRenditionState(
-                    initialPreferences = ReflowableWebPreferences(scroll = mode.isScroll),
+                    initialPreferences = settings.toReadiumPreferences(),
                     initialLocation = EpubLocatorJson.decode(storedLocator)
                         ?.let(::ReflowableWebGoLocation),
                 )

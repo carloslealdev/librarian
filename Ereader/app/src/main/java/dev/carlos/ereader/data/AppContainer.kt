@@ -38,6 +38,15 @@ class AppContainer(context: Context) {
     /** Remembers the folder the user granted (S1). */
     val folderPreferences: FolderPreferences = FolderPreferences(appContext)
 
+    /**
+     * Reading settings shared by every book (M4/T5, S3/R14).
+     *
+     * Part of the app graph rather than created by the reader screen for the same reason as the
+     * other stores: the DataStore file is one-per-process, and a second instance would risk two
+     * writers on the same file.
+     */
+    val readerPreferences: ReaderPreferences = ReaderPreferences(appContext)
+
     /** Room + scanner: the library data the screens observe (S2, S5). */
     val bookRepository: BookRepository = BookRepository(database.bookDao(), libraryScanner)
 }
