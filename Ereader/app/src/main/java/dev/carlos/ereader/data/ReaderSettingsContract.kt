@@ -143,12 +143,27 @@ data class ReaderSettingRange(val min: Float, val max: Float, val step: Float) {
  * actually configured with — one less translation to get wrong.
  */
 data class ReaderSettings(
-    /** Body text size, in the CSS pixels Readium's navigator works in. */
+    /**
+     * Body text size in sp, as the settings sheet prints it: [REFERENCE_FONT_SIZE_SP] (16 sp) means
+     * "the size the book's designer chose" and every other value is a scale around it.
+     *
+     * WHY a readable size and not the multiplier the engine consumes: a person judges "16 sp" on
+     * screen, while Readium only understands "1.0 = leave the book alone" (see EpubReadiumPreferences).
+     * The stored number keeps the meaning the sheet gave it, so the conversion happens once, at the
+     * Readium boundary — and values written by an older build are not reinterpreted (the first build
+     * forwarded this number *as* the multiplier, which rendered books one letter at a time).
+     */
     val fontSizeSp: Float = DEFAULT_FONT_SIZE,
     val fontFamily: ReaderFontFamily = ReaderFontFamily.PUBLISHER,
-    /** Multiplier over the font size (1.5 = one and a half line). */
+    /** Multiplier over the font size (1.5 = one and a half line): the same unit Readium's `lineHeight` takes. */
     val lineHeight: Float = DEFAULT_LINE_HEIGHT,
-    /** Minimum page gutter, in dp: Readium's `minMargins` preference. */
+    /**
+     * Minimum page gutter, in dp — a real distance on screen, not the factor Readium takes.
+     *
+     * Readium's `minMargins` multiplies its own 30 dp base gutter, so the mapping divides by that base
+     * (see EpubReadiumPreferences). Stored in dp for the same reason the font size is stored in sp: it
+     * is what the sheet prints and what the user chose, and it keeps the "dp" label honest.
+     */
     val marginsDp: Float = DEFAULT_MARGINS,
     val theme: ReaderTheme = ReaderTheme.DAY,
     /** A brightness in 0.1..1, or [ReaderBrightness.FOLLOW_SYSTEM]. */
@@ -158,17 +173,35 @@ data class ReaderSettings(
 ) {
 
     companion object {
-        const val DEFAULT_FONT_SIZE: Float = 16f
+        /**
+         * The font size that means "unchanged": 100% in Readium's terms, and the size a book is
+         * designed around (the platform body size).
+         *
+         * WHY this constant and not a bare 16 next to the slider: the sheet's sp labels, the slider's
+         * ends and the engine multiplier are three views of one scale, and the reference point is what
+         * they all hang from. [FONT_SIZE]'s 12..32 sp is 0.75x..2x of it — a range a reader can feel and
+         * an engine can render.
+         */
+        const val REFERENCE_FONT_SIZE_SP: Float = 16f
+
+        /** The default sits on the neutral point: a fresh install reads the book as its designer set it. */
+        const val DEFAULT_FONT_SIZE: Float = REFERENCE_FONT_SIZE_SP
         const val DEFAULT_LINE_HEIGHT: Float = 1.5f
         const val DEFAULT_MARGINS: Float = 16f
 
-        /** 12 is small print, 32 is large print; both are still readable on a phone. */
+        /** 12 is small print (0.75x the reference), 32 is large print (2x); both are readable on a phone. */
         val FONT_SIZE = ReaderSettingRange(min = 12f, max = 32f, step = 1f)
 
         /** Below 1.0 the lines of a proportional font collide; above 2.2 a page holds a single paragraph. */
         val LINE_HEIGHT = ReaderSettingRange(min = 1f, max = 2.2f, step = 0.1f)
 
-        /** 0 is an edge-to-edge page; 48 dp is a comfortable gutter even on a tablet. */
+        /**
+         * 0 is an edge-to-edge page; 48 dp is a comfortable gutter even on a tablet.
+         *
+         * The top of the range is what keeps a paginated column possible: 48 dp per side is a quarter of
+         * a 411 dp phone's width, leaving the rest for text. A *factor* of 16 (the old reading of this
+         * setting) left nothing at all.
+         */
         val MARGINS = ReaderSettingRange(min = 0f, max = 48f, step = 4f)
 
         /**

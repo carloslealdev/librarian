@@ -109,6 +109,13 @@ class ReaderPreferences(context: Context) {
     }
 
     private companion object {
+        // WHY there is no stored-value version bump for the font size or the margins:
+        // the numbers in this file carry the same *user-facing* meaning they always did — an sp size the
+        // sheet prints and a dp gutter. Only the conversion to Readium's units was wrong (T5 forwarded
+        // 16 as a 16x zoom and a 480 dp margin), and that conversion now lives at the engine boundary
+        // (see EpubReadiumPreferences). A key version would discard a genuine choice: someone who
+        // dragged the slider to 20 sp to cope with the bug keeps 20 sp, which is now 1.25x instead of a
+        // 20x zoom.
         val FONT_SIZE_KEY = floatPreferencesKey("font_size")
         val FONT_FAMILY_KEY = stringPreferencesKey("font_family")
         val LINE_HEIGHT_KEY = floatPreferencesKey("line_height")
