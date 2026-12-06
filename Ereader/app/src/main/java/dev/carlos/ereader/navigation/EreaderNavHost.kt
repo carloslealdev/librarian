@@ -15,12 +15,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.data.FolderPreferences
-import dev.carlos.ereader.model.BookFormat
 import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
 import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
-import dev.carlos.ereader.ui.reader.epub.EpubReaderHost
+import dev.carlos.ereader.ui.reader.epub.EpubReaderScreen
 import dev.carlos.ereader.ui.reader.rememberBookSnapshot
 import kotlinx.coroutines.launch
 
@@ -86,17 +85,17 @@ fun EreaderNavHost() {
             // rewrite the file's URI, or delete the row, while the reader is displaying it. The
             // latch keeps the version the user tapped; only a process death re-resolves it.
             val book = rememberBookSnapshot(bookId = bookId, books = state.books)
-            // M3: PDF books get the real reader. M4/T1: EPUB now opens Readium's reflowable
-            // rendition (spike host — the full EPUB screen lands in M4/T2). A null book (library
-            // has not emitted it yet, or the row is gone) still gets the informational stub.
-            val format = book?.format
-            when {
-                book == null || format == null -> ReaderScreen(
+            // Which reader owns the book is decided by `destinationFor` (M4/T2): a pure rule that is
+            // unit tested, instead of a branch that only a device could exercise. Both reader
+            // screens accept a null book on purpose — routing says "PDF", the screen itself decides
+            // that "no file" is an S7 error rather than a rendering failure.
+            when (destinationFor(book)) {
+                ReaderDestination.STUB -> ReaderScreen(
                     book = book,
                     onBack = { navController.popBackStack() },
                 )
 
-                format == BookFormat.PDF -> PdfReaderScreen(
+                ReaderDestination.PDF -> PdfReaderScreen(
                     book = book,
                     onBack = { navController.popBackStack() },
                     // The screen decides *when* a position is worth writing (debounce while reading,
@@ -111,12 +110,8 @@ fun EreaderNavHost() {
                     },
                 )
 
-                format == BookFormat.EPUB -> EpubReaderHost(
-                    book = book,
-                    onBack = { navController.popBackStack() },
-                )
-
-                else -> ReaderScreen(
+                // M4/T2: reflowable EPUB reader (S1 paginated/scroll, S7 DRM/unsupported messages).
+                ReaderDestination.EPUB -> EpubReaderScreen(
                     book = book,
                     onBack = { navController.popBackStack() },
                 )

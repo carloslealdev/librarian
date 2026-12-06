@@ -29,7 +29,7 @@ conversation in Spanish. User is learning Android as we build — every decision
 
 - **T1** — Toolchain + Readium integration spike: Kotlin/KGP alignment (see L3), core library
   desugaring, Readium 3.4.0 deps, minimal publication-open + render proof (S1 baseline)
-  — route: worker — commit: pending — **Risk: item 5 (dependencies/toolchain) → independent
+  — route: worker — commit: e38a923 — **Risk: item 5 (dependencies/toolchain) → independent
   verification**. The named uncertainty: whether Readium 3.4.0 (built with Kotlin 2.4.20)
   compiles under our toolchain; the spike decides AGP/KGP bump vs pinning Readium 3.1.2.
 - **T2** — EpubReaderScreen: ReflowableWebRendition (Compose alpha) with legacy EpubNavigatorFragment
@@ -66,3 +66,13 @@ conversation in Spanish. User is learning Android as we build — every decision
   two delivery slices: T1-T3 (engine + resume) then T4-T6 (navigation aids + settings + search) to
   keep each PR reviewable (~400 lines/slice); (c) PDF reader stays on PdfRenderer — Readium's
   pdfium adapter is not needed (decision D3: zero third-party PDF deps).
+- **L5** (2026-12-05): T1 spike done (e38a923) — the named uncertainty RESOLVED: Readium 3.4.0
+  compiles under Kotlin 2.4.20 (catalog `kotlin` ref bump; conflict resolution lifts AGP 9.5.3's
+  bundled KGP; no AGP 9.6 exists on Google Maven). KSP had to move to 2.3.15 (its versioning
+  decoupled from Kotlin after 2.2.21). Independent verification PASS (5/5): versions exist,
+  compiler proven 2.4.20 three ways, Room schemas byte-identical after the KSP bump, no
+  readium-lcp, close-once lifecycle paths correct. Advisories folded into T2: A2 cancellation
+  leak window (needs try/finally), verifier probes (version-catalog contract test + reader
+  destination test), and the spike's hardcoded strings move to strings.xml. Known unverified:
+  runtime Compose mix (Readium forces ui/foundation 1.12.0 over BOM), S7 DRM classification on a
+  real LCP file — both in T7.

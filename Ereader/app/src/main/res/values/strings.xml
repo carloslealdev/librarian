@@ -14,4 +14,16 @@
     <string name="choose_folder_explanation">Choose the folder that contains your EPUB and PDF files. Everything stays on this device.</string>
     <string name="pdf_reader_unreadable">This PDF could not be opened. The file may be damaged, or access to its folder was revoked.</string>
     <string name="pdf_reader_page_slider">Page slider</string>
+    <!-- EPUB reader (M4/T2, S1 modes + S7 unsupported/DRM UX). One string per failure mode on
+         purpose: "protected by DRM", "not an EPUB" and "the file is gone" need different actions
+         from the user, so they must never share a generic "could not be opened" message. -->
+    <string name="epub_reader_loading">Opening the book…</string>
+    <string name="epub_reader_error_missing_file">This book has no file to open. Scan the library folder again to pick it up.</string>
+    <string name="epub_reader_error_unreadable">The file could not be read. It may have been moved, or access to its folder was revoked.</string>
+    <string name="epub_reader_error_unsupported">This file is not a supported EPUB. Only DRM-free EPUB 2 and EPUB 3 books can be opened.</string>
+    <string name="epub_reader_error_drm">This book is protected by DRM and cannot be opened here. Only DRM-free EPUBs can be read.</string>
+    <string name="epub_reader_error_rendition">This EPUB has no reflowable text to display. Books with a fixed layout (for example comics) are not supported yet.</string>
+    <string name="epub_reader_error_cancelled">Opening the book was cancelled.</string>
+    <string name="epub_reader_switch_to_scroll">Switch to scroll mode</string>
+    <string name="epub_reader_switch_to_paginated">Switch to paginated mode</string>
 </resources>
