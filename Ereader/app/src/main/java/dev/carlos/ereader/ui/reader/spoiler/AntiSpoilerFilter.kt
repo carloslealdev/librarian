@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,7 +22,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.data.BookRepository
+import dev.carlos.ereader.data.ReaderPreferences
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How long the filter waits after the mask settles before writing its height to the database. */
 private const val SPOILER_HEIGHT_WRITE_DEBOUNCE_MS = 500L
@@ -55,15 +60,22 @@ private val PILL_PLACEMENT = AntiSpoilerGeometry.pillPlacement(
  * they render (Readium's WebView vs. `PdfRenderer` bitmaps) but not at all in how the mask behaves.
  * Keeping the write here means one implementation of the debounce/flush policy and two call sites
  * that only pass `bookId` and the stored height — no screen signature changes.
+ *
+ * T4 adds the other half of the filter's state here too: how the mask *paints* (opacity and gradient
+ * softness), stored globally in [ReaderPreferences] and edited from [AntiSpoilerStyleSheet]. The two
+ * halves meet in the one [AntiSpoilerConfig] this composable hands to [AntiSpoilerOverlay], which is
+ * why the mask repaints the moment a slider is released — the collected style is snapshotted into
+ * that config on every recomposition, no reopening required.
  */
 @Composable
 fun AntiSpoilerFilter(
     bookId: String,
     storedHeightFraction: Float?,
     modifier: Modifier = Modifier,
-    config: AntiSpoilerConfig = AntiSpoilerConfig.Default,
 ) {
     val repository = rememberBookRepository()
+    val preferences = rememberReaderPreferences()
+    val scope = rememberCoroutineScope()
 
     // Seed/dedupe/flush policy, keyed by book: navigating to another book must re-seed the mask
     // from *that* book's stored height instead of carrying the previous book's mask over.
@@ -75,6 +87,19 @@ fun AntiSpoilerFilter(
     // The height the drag arithmetic is measured against. Zero until the first layout pass, which
     // is why [AntiSpoilerDrag.drag] handles a zero viewport by leaving the fraction untouched.
     var viewportHeightPx by remember(bookId) { mutableStateOf(0) }
+
+    // S4 (R24): how the mask paints. Collected, not copied: DataStore re-emits on every write, so a
+    // slider release in the style sheet reaches this state and repaints the mask without reopening
+    // the book. `null` is the still-loading / never-stored case, which resolves to the product
+    // default — the exact look the mask had before this setting existed.
+    val storedStyle by preferences.spoilerStyle.collectAsState(initial = null)
+    val style = AntiSpoilerStyle.fromStored(
+        opacity = storedStyle?.opacity,
+        softness = storedStyle?.softness,
+    )
+    // Saveable: a rotation with the sheet open should not drop it (same rule as the reader's
+    // reading-settings sheet).
+    var styleSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     // The writer. It hands the height to the repository only when the mask differs from what is on
     // disk — so merely opening a book writes nothing — and marks it saved at that very moment, so
@@ -116,7 +141,15 @@ fun AntiSpoilerFilter(
             .onSizeChanged { viewportHeightPx = it.height },
     ) {
         AntiSpoilerOverlay(
-            config = config.copy(heightFraction = heightFraction),
+            // The mask renders from the *effective* config: the book's height (per book, R23) and
+            // the globally stored paint style (R24). Nothing is hard-coded to the product default
+            // any more, and a stored value or slider release changes this expression's inputs, so
+            // the mask repaints in place.
+            config = AntiSpoilerConfig(
+                heightFraction = heightFraction,
+                opacity = style.opacity,
+                softness = style.softness,
+            ),
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         AntiSpoilerDragHandle(
@@ -125,12 +158,26 @@ fun AntiSpoilerFilter(
                 heightStore.drag(dragDeltaYPx = delta, viewportHeightPx = viewportHeightPx)
                 heightFraction = heightStore.height
             },
+            onTap = { styleSheetOpen = true },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 // Above the readers' bottom slider cards instead of underneath them; see
                 // [PILL_PLACEMENT].
                 .padding(bottom = PILL_PLACEMENT.liftDp.dp),
             edgeZonePx = with(LocalDensity.current) { PILL_PLACEMENT.edgeZoneDp.dp.roundToPx() },
+        )
+    }
+
+    if (styleSheetOpen) {
+        AntiSpoilerStyleSheet(
+            style = style,
+            onStyleChange = { next ->
+                // One write, one emit: the collected style below is what the mask paints from, so
+                // the sheet closes on the same value it just showed. A preset arrives here as a
+                // whole style, a slider as a copy of the current one (see the sheet's contract).
+                scope.launch { preferences.setSpoilerStyle(opacity = next.opacity, softness = next.softness) }
+            },
+            onDismissRequest = { styleSheetOpen = false },
         )
     }
 }
@@ -146,5 +193,19 @@ private fun rememberBookRepository(): BookRepository {
     val context = LocalContext.current
     return remember(context.applicationContext) {
         (context.applicationContext as EreaderApplication).appContainer.bookRepository
+    }
+}
+
+/**
+ * The app's single [ReaderPreferences], resolved the same way the EPUB reader resolves it.
+ *
+ * One instance per process matters here too: `preferencesDataStore` delegates to one file per
+ * process, and a second [ReaderPreferences] around the same file would be a second reader of it.
+ */
+@Composable
+private fun rememberReaderPreferences(): ReaderPreferences {
+    val context = LocalContext.current
+    return remember(context.applicationContext) {
+        (context.applicationContext as EreaderApplication).appContainer.readerPreferences
     }
 }

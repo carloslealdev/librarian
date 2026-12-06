@@ -108,6 +108,45 @@ class ReaderPreferences(context: Context) {
         }
     }
 
+    /**
+     * The anti-spoiler paint style as it sits on disk (M5/T4, spec S4/R24: opacity and gradient
+     * softness).
+     *
+     * Global, not per book, and separate from [settings] on purpose: the mask's *height* is a
+     * property of each book's layout (R23, stored in Room), while how hard the filter hides is a
+     * habit of the reader — and keeping it out of [ReaderSettings] leaves the EPUB settings contract
+     * exactly as M4 verified it.
+     *
+     * A `null` field means "never stored": the UI resolves it to its product default
+     * ([dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerStyle.fromStored]), so this store stays a
+     * plain mirror of the file instead of owning display policy.
+     */
+    val spoilerStyle: Flow<StoredSpoilerStyle> = appContext.readerDataStore.data
+        .catch { cause ->
+            if (cause is IOException) emit(emptyPreferences()) else throw cause
+        }
+        .map { preferences ->
+            StoredSpoilerStyle(
+                opacity = preferences[SPOILER_OPACITY_KEY],
+                softness = preferences[SPOILER_SOFTNESS_KEY],
+            )
+        }
+
+    /**
+     * Stores both paint numbers of the anti-spoiler mask.
+     *
+     * WHY one setter for the pair instead of one per slider: a quick preset changes both numbers at
+     * once ("Full" is fully opaque *and* hard-edged), and writing them in a single `edit` means the
+     * DataStore emits one new style instead of an intermediate one that would flash the mask through
+     * a look the user never chose.
+     */
+    suspend fun setSpoilerStyle(opacity: Float, softness: Float) {
+        appContext.readerDataStore.edit { preferences ->
+            preferences[SPOILER_OPACITY_KEY] = opacity.coerceIn(0f, 1f)
+            preferences[SPOILER_SOFTNESS_KEY] = softness.coerceIn(0f, 1f)
+        }
+    }
+
     private companion object {
         // WHY there is no stored-value version bump for the font size or the margins:
         // the numbers in this file carry the same *user-facing* meaning they always did — an sp size the
@@ -123,5 +162,15 @@ class ReaderPreferences(context: Context) {
         val THEME_KEY = stringPreferencesKey("theme")
         val BRIGHTNESS_KEY = floatPreferencesKey("brightness")
         val SCROLL_KEY = booleanPreferencesKey("scroll")
+        val SPOILER_OPACITY_KEY = floatPreferencesKey("spoiler_opacity")
+        val SPOILER_SOFTNESS_KEY = floatPreferencesKey("spoiler_softness")
     }
 }
+
+/**
+ * The anti-spoiler paint numbers exactly as [ReaderPreferences] stores them (M5/T4, spec S4/R24).
+ *
+ * `null` fields are meaningful — "nothing stored yet" — so they survive this far; the resolution to
+ * a paintable style is [dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerStyle.fromStored]'s job.
+ */
+data class StoredSpoilerStyle(val opacity: Float?, val softness: Float?)

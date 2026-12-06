@@ -1,6 +1,7 @@
 package dev.carlos.ereader.ui.reader.spoiler
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -88,7 +89,14 @@ fun AntiSpoilerOverlay(
  *
  * The pill is drawn light because it always sits over the black mask. Vertical drags report raw
  * pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
- * the mask tracks the finger smoothly.
+ * the mask tracks the finger smoothly. A tap on the pill reports [onTap], which is how the style
+ * sheet opens (M5/T4).
+ *
+ * Two gestures, two detectors: [detectVerticalDragGestures] and [detectTapGestures] live in separate
+ * `pointerInput` modifiers on the same node, the same way `PdfReaderScreen`'s `ZoomablePage` pairs
+ * its zoom and tap detectors. Two `pointerInput` blocks each get their own coroutine and their own
+ * hit-test pass, so a drag that never passes touch slop simply also reports a tap, and a real drag
+ * cancels the tap detector instead of the two fighting inside one `awaitPointerEventScope`.
  *
  * Placement: the pill is 28 dp tall (the shared [AntiSpoilerGeometry.PILL_HEIGHT_DP]) and the owner
  * lifts it above the readers' 84 dp bottom slider card with
@@ -108,12 +116,14 @@ fun AntiSpoilerDragHandle(
     viewportHeightPx: Int,
     onDragDeltaY: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onTap: () -> Unit = {},
     edgeZonePx: Int = with(LocalDensity.current) { EDGE_ZONE_DP.roundToPx() },
 ) {
     var handleTopInParentPx by remember { mutableStateOf(0f) }
     var claimed by remember { mutableStateOf(false) }
     val currentHandleTop by rememberUpdatedState(handleTopInParentPx)
     val currentOnDragDeltaY by rememberUpdatedState(onDragDeltaY)
+    val currentOnTap by rememberUpdatedState(onTap)
 
     Box(
         modifier = modifier
@@ -140,6 +150,11 @@ fun AntiSpoilerDragHandle(
                         }
                     },
                 )
+            }
+            // Keyed on `Unit` like the drag detector above: keying a detector on the callback would
+            // restart it mid-gesture. [currentOnTap] already reads the latest lambda.
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { currentOnTap() })
             },
     )
 }

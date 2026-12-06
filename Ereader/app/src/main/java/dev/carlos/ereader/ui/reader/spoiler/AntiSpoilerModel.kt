@@ -34,6 +34,78 @@ data class AntiSpoilerConfig(
 }
 
 /**
+ * How the anti-spoiler mask paints, independent of how tall it is (M5/T4, PRD R24 "configurable
+ * opacity, gradient softness, and quick presets").
+ *
+ * WHY this is a model of its own instead of two more fields on [dev.carlos.ereader.data.ReaderSettings]:
+ * the mask style belongs to the anti-spoiler feature (it is the feature's own look, not a property of
+ * the text), and keeping it out of [dev.carlos.ereader.data.ReaderSettings] leaves the EPUB settings
+ * contract exactly as M4 verified it. It is still *global* rather than per book — R23's per-book rule
+ * is about the height, which is a property of the book's layout; how hard the filter hides is a habit
+ * of the reader (same reasoning as [dev.carlos.ereader.data.ReaderSettings]).
+ *
+ * The two numbers mean exactly what [AntiSpoilerConfig.opacity] and [AntiSpoilerConfig.softness] mean;
+ * they are a config's paint half without the height.
+ */
+data class AntiSpoilerStyle(
+    /** Alpha at the bottom edge of the mask, 0..1. */
+    val opacity: Float,
+    /** Fraction of the mask height used by the gradient fade, 0..1. */
+    val softness: Float,
+) {
+
+    /**
+     * Applies a quick preset: its pair *replaces* both numbers at once.
+     *
+     * WHY wholesale and not "set opacity only": the presets are three answers to one question
+     * ("how much do I want hidden?"), so "Full" on a hand-softened style must not keep the old
+     * gradient — a preset that only moved one number would not be the look its label promises.
+     */
+    fun withPreset(preset: AntiSpoilerPreset): AntiSpoilerStyle = preset.style
+
+    companion object {
+        /** The paint settings a reader who never opened the sheet gets: today's hard-coded look. */
+        val Default = AntiSpoilerStyle(
+            opacity = AntiSpoilerConfig.Default.opacity,
+            softness = AntiSpoilerConfig.Default.softness,
+        )
+
+        /**
+         * Style resolved from the two stored preferences.
+         *
+         * `null` means "never stored": that field falls back to [Default] so an upgrade paints the
+         * mask exactly as it looked before the setting existed. Numbers outside 0..1 (an older
+         * build, a hand-edited row) clamp here for the same reason
+         * [AntiSpoilerGeometry.initialHeightFraction] clamps the height: a mask with an alpha above
+         * 1 or a gradient beyond its own box is a bug the user cannot fix from the UI.
+         */
+        fun fromStored(opacity: Float?, softness: Float?): AntiSpoilerStyle = AntiSpoilerStyle(
+            opacity = opacity?.coerceIn(0f, 1f) ?: Default.opacity,
+            softness = softness?.coerceIn(0f, 1f) ?: Default.softness,
+        )
+    }
+}
+
+/**
+ * The three quick presets of the anti-spoiler sheet (M5/T4, PRD R24 "quick presets").
+ *
+ * Deliberately three and not a free-form "save my style": the setting answers "how much of the page
+ * am I willing to lose?" — light fades gently, balanced is slightly stronger than the old default,
+ * full is a hard opaque block for the last lines. Each preset carries a complete [AntiSpoilerStyle],
+ * which is what makes a chip a one-tap look instead of two slider moves.
+ */
+enum class AntiSpoilerPreset(val style: AntiSpoilerStyle) {
+    /** A long, gentle fade: use when the text is dense and every line counts. */
+    LIGHT(AntiSpoilerStyle(opacity = 0.6f, softness = 0.6f)),
+
+    /** The middle ground: most of the last lines hidden, with a visible gradient at the boundary. */
+    BALANCED(AntiSpoilerStyle(opacity = 0.85f, softness = 0.35f)),
+
+    /** Nothing shows through and the boundary is a hard edge: the strongest anti-spoiler. */
+    FULL(AntiSpoilerStyle(opacity = 1f, softness = 0f)),
+}
+
+/**
  * Geometry of the anti-spoiler mask. `positionFraction` runs from 0 at the TOP edge of the overlay
  * to 1 at its BOTTOM edge (the bottom edge of the screen).
  */
