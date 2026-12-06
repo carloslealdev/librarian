@@ -16,7 +16,7 @@ configurable opacity, gradient softness and quick presets (R21–R24). Branch
 
 ## Tasks
 
-- T1 · S1 · AntiSpoilerOverlay composable: opaque/gradient mask anchored to the bottom, covering the last lines, with RED tests first · route: inline · commit: —
+- T1 · S1 · AntiSpoilerOverlay composable: opaque/gradient mask anchored to the bottom, covering the last lines, with RED tests first · route: inline · commit: 08ebf40
 - T2 · S2 · Bottom-edge drag gesture to raise/lower the filter smoothly, with gesture arbitration against EPUB page swipe and PDF zoom/pan · route: inline · commit: —
 - T3 · S3 · Per-book height persistence (Room schema change + migration, independently verified) and wiring into both readers · route: inline + gentle-ai-verify · commit: —
 - T4 · S4 · Settings: configurable opacity, gradient softness and quick presets (Should) · route: inline · commit: —
@@ -25,3 +25,4 @@ configurable opacity, gradient softness and quick presets (R21–R24). Branch
 ## Log
 
 - **L1** (session resume, verbatim): "retomamos" — continuing from the session-close plan, saved verbatim by the user: "Ok guarda esa lista tal cual en una lista de pendientes para no perder la continuidad que llevamos y poder retomar en proximas sesiones sin problemas a partir de esa lista y continuamos mañana". The saved plan (odd/ROADMAP.md) states: "Próxima sesión: arrancar M5."
+- **L2** (T1 evidence): commit 08ebf40. RED observed first (UNRESOLVED_REFERENCE on AntiSpoilerGeometry), then GREEN: 228/228 JVM tests (224 previous + 4 new AntiSpoilerGeometryTest). JAVA_HOME must be exported for Gradle in this shell (Android Studio JBR at "C:/Program Files/Android/Android Studio/jbr"); the first run silently "passed" because a pipe to tail masked Gradle's exit code — always use `set -o pipefail`. Delivery note: the ~400-line slice counter reports 12k+ lines "since main" because milestone branches m1..m4 were never merged to main (owner's delivery decision); M5's own work units stay ~200 lines each.

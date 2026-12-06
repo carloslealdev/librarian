@@ -1,13 +1,29 @@
 package dev.carlos.ereader.ui.reader.spoiler
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * The anti-spoiler mask (M5/T1, PRD R21 "opaque/gradient overlay anchored to the bottom of the
@@ -58,3 +74,66 @@ fun AntiSpoilerOverlay(
             .background(brush),
     )
 }
+
+/**
+ * The drag handle for raising/lowering the mask (M5/T2, PRD R22 "drag from the bottom edge").
+ *
+ * Arbitration story: this handle is the ONLY hit-testable anti-spoiler node. It is a small pill
+ * anchored to the bottom edge of the screen, so page swipes and pinch gestures that start anywhere
+ * else — including the bottom corners — still reach the reader underneath. A drag is claimed only
+ * when it both starts on the pill and starts inside the bottom edge zone
+ * ([AntiSpoilerDrag.isEdgeStart], latched at gesture start), so the filter never eats a gesture
+ * that belongs to the readers. On top of that, only *vertical* drags are reported: horizontal
+ * movement never adjusts the mask.
+ *
+ * The pill is drawn light because it always sits over the black mask. Vertical drags report raw
+ * pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
+ * the mask tracks the finger smoothly.
+ */
+@Composable
+fun AntiSpoilerDragHandle(
+    viewportHeightPx: Int,
+    onDragDeltaY: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    edgeZonePx: Int = with(LocalDensity.current) { EDGE_ZONE_DP.roundToPx() },
+) {
+    var handleTopInWindowPx by remember { mutableStateOf(0f) }
+    var claimed by remember { mutableStateOf(false) }
+    val currentHandleTop by rememberUpdatedState(handleTopInWindowPx)
+    val currentOnDragDeltaY by rememberUpdatedState(onDragDeltaY)
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { handleTopInWindowPx = it.positionInWindow().y }
+            .width(HANDLE_WIDTH_DP.dp)
+            .height(HANDLE_HEIGHT_DP.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.White.copy(alpha = HANDLE_ALPHA))
+            .pointerInput(viewportHeightPx, edgeZonePx) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        claimed = AntiSpoilerDrag.isEdgeStart(
+                            startYPx = (currentHandleTop + offset.y).roundToInt(),
+                            viewportHeightPx = viewportHeightPx,
+                            edgeZonePx = edgeZonePx,
+                        )
+                    },
+                    onDragEnd = { claimed = false },
+                    onDragCancel = { claimed = false },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (claimed) {
+                            change.consume()
+                            currentOnDragDeltaY(dragAmount)
+                        }
+                    },
+                )
+            },
+    )
+}
+
+private const val HANDLE_WIDTH_DP = 108
+private const val HANDLE_HEIGHT_DP = 28
+private const val HANDLE_ALPHA = 0.4f
+
+/** Bottom edge zone (dp) inside which a drag may be claimed; must cover the whole handle pill. */
+private val EDGE_ZONE_DP = 48.dp
