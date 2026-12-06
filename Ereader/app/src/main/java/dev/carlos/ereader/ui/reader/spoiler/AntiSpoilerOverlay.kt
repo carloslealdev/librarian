@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -89,6 +89,14 @@ fun AntiSpoilerOverlay(
  * The pill is drawn light because it always sits over the black mask. Vertical drags report raw
  * pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
  * the mask tracks the finger smoothly.
+ *
+ * Measurement: the pill's top is read with `positionInParent()`, not `positionInWindow()`. The
+ * [viewportHeightPx] it is compared against is the height of the owner's reading box, which is the
+ * pill's *parent*, while the window also contains the top app bar — with the bar visible the two
+ * heights disagree by the bar's height, so a window-relative offset would place the pill outside
+ * the bottom edge zone and [AntiSpoilerDrag.isEdgeStart] would always fail. The handle is a direct
+ * child of that viewport-sized box (see `AntiSpoilerFilter`), so parent coordinates are the same
+ * space as [viewportHeightPx].
  */
 @Composable
 fun AntiSpoilerDragHandle(
@@ -97,14 +105,14 @@ fun AntiSpoilerDragHandle(
     modifier: Modifier = Modifier,
     edgeZonePx: Int = with(LocalDensity.current) { EDGE_ZONE_DP.roundToPx() },
 ) {
-    var handleTopInWindowPx by remember { mutableStateOf(0f) }
+    var handleTopInParentPx by remember { mutableStateOf(0f) }
     var claimed by remember { mutableStateOf(false) }
-    val currentHandleTop by rememberUpdatedState(handleTopInWindowPx)
+    val currentHandleTop by rememberUpdatedState(handleTopInParentPx)
     val currentOnDragDeltaY by rememberUpdatedState(onDragDeltaY)
 
     Box(
         modifier = modifier
-            .onGloballyPositioned { handleTopInWindowPx = it.positionInWindow().y }
+            .onGloballyPositioned { handleTopInParentPx = it.positionInParent().y }
             .width(HANDLE_WIDTH_DP.dp)
             .height(HANDLE_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(percent = 50))

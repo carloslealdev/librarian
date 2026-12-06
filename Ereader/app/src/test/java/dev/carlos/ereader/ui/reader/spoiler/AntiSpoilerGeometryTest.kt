@@ -56,6 +56,25 @@ class AntiSpoilerGeometryTest {
         assertEquals(500, AntiSpoilerGeometry.overlayHeightPx(viewportHeightPx = 2000, heightFraction = config.heightFraction))
     }
 
+    @Test
+    fun `a stored height restores the mask and a book without one uses the default`() {
+        // M5/T3 (S3/R23 "height persisted per book"): reopening a book restores the mask the user
+        // left behind instead of snapping back to the product default.
+        assertEquals(0.4f, AntiSpoilerGeometry.initialHeightFraction(stored = 0.4f), DELTA)
+        assertEquals(0f, AntiSpoilerGeometry.initialHeightFraction(stored = 0f), DELTA)
+        assertEquals(1f, AntiSpoilerGeometry.initialHeightFraction(stored = 1f), DELTA)
+        // A book that was never adjusted has nothing stored: the default quarter of the screen.
+        assertEquals(
+            AntiSpoilerConfig.Default.heightFraction,
+            AntiSpoilerGeometry.initialHeightFraction(stored = null),
+            DELTA,
+        )
+        // Boundaries: a stored value outside 0..1 (an older write, a hand-edited row) is clamped
+        // exactly like a drag would clamp it, so it can never cover more than the viewport or invert.
+        assertEquals(1f, AntiSpoilerGeometry.initialHeightFraction(stored = 1.7f), DELTA)
+        assertEquals(0f, AntiSpoilerGeometry.initialHeightFraction(stored = -0.2f), DELTA)
+    }
+
     private companion object {
         const val DELTA = 1e-4f
     }

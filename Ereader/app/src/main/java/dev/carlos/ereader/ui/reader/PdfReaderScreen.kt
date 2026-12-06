@@ -70,6 +70,7 @@ import dev.carlos.ereader.ui.reader.pdf.PdfPageRange
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRenderer
 import dev.carlos.ereader.ui.reader.pdf.PdfReadingPosition
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
+import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -353,6 +354,15 @@ private fun PdfPager(
                 onTap = onToggleChrome,
             )
         }
+
+        // M5/T3 (S3/R23): the anti-spoiler mask over the page, persisted per book. After the pager
+        // so it paints over the bitmap, before the bottom chrome so the slider/page indicator keeps
+        // winning hit-testing where they overlap.
+        AntiSpoilerFilter(
+            bookId = book.id,
+            storedHeightFraction = book.spoilerHeightFraction,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
 
         if (chromeVisible && pageCount > 1) {
             ReaderPageSlider(

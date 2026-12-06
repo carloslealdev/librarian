@@ -54,4 +54,16 @@ object AntiSpoilerGeometry {
         if (fade <= 0f) return maxAlpha
         return if (position >= fade) maxAlpha else maxAlpha * (position / fade)
     }
+
+    /**
+     * Height fraction a book opens with (M5/T3, PRD R23 "height persisted per book").
+     *
+     * A book the user has adjusted remembers its own mask height; a book they never touched has
+     * nothing stored and opens with [AntiSpoilerConfig.Default]. The stored number is clamped here
+     * for the same reason [drag][AntiSpoilerDrag.drag] clamps its result: it may come from an older
+     * build or a hand-edited row, and a mask taller than the viewport (or negative) would be a bug
+     * the user cannot fix from the UI.
+     */
+    fun initialHeightFraction(stored: Float?): Float =
+        stored?.coerceIn(0f, 1f) ?: AntiSpoilerConfig.Default.heightFraction
 }

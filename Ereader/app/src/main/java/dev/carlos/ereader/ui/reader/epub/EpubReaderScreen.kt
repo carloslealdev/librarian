@@ -54,6 +54,7 @@ import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.ui.reader.ImmersiveReadingEffect
 import dev.carlos.ereader.ui.reader.ReaderBrightnessEffect
+import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
 import java.time.LocalDate
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -322,6 +323,15 @@ fun EpubReaderScreen(
                                 )
                             },
                             modifier = Modifier.fillMaxSize(),
+                        )
+
+                        // M5/T3 (S3/R23): the anti-spoiler mask over the rendition, persisted per
+                        // book. Composed *after* the host so it paints over the text, and *before*
+                        // the slider so the slider keeps winning hit-testing for its own thumb.
+                        AntiSpoilerFilter(
+                            bookId = current.id,
+                            storedHeightFraction = current.spoilerHeightFraction,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
                         // S4: the progress slider appears only once the navigator reports a position — a
