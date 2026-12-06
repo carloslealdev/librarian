@@ -55,6 +55,61 @@ class MigrationContractTest {
     }
 
     @Test
+    fun `migration covers exactly version 3 to 4`() {
+        assertEquals(3, MIGRATION_3_4.startVersion)
+        assertEquals(4, MIGRATION_3_4.endVersion)
+    }
+
+    @Test
+    fun `migration creates only the bookmarks table`() {
+        // M4/T6, S6: bookmarks are a *new* table, so the migration is one additive CREATE TABLE. The
+        // exact statement is compared against the exported v4 schema in the test below, which is what
+        // makes this tripwire catch a real bug: Room validates the table shape after migrating, so a
+        // column that disagrees with the entity turns into a crash on the user's device on the next
+        // app start — not here.
+        assertEquals(
+            listOf(exportedCreateSql(version = 4, table = "bookmarks")),
+            recordedSql { MIGRATION_3_4.migrate(it) },
+        )
+    }
+
+    @Test
+    fun `exported schema v4 carries the bookmarks table`() {
+        val text = exportedSchema(version = 4)
+
+        // The export is what the *next* migration is reviewed against, so v4 has to be in git with
+        // both tables and every column the entity declares.
+        assertTrue(
+            "bookmarks table not found in export",
+            text.contains("\"tableName\": \"bookmarks\""),
+        )
+        listOf("id", "bookId", "locator", "label", "createdAtEpochDay").forEach { column ->
+            assertTrue(
+                "column $column missing from the bookmarks export",
+                text.contains("\"columnName\": \"$column\""),
+            )
+        }
+        // The books table must survive a version bump untouched: bookmarks are a sibling table, not a
+        // reason to rebuild the library.
+        assertTrue("books table lost from export", text.contains("\"tableName\": \"books\""))
+        assertTrue("locator column lost from export", text.contains("\"columnName\": \"locator\""))
+    }
+
+    @Test
+    fun `historical exports never gain the bookmarks table`() {
+        // Versions 1-3 shipped without bookmarks. If one of those files ever contains the new table,
+        // the exports have been regenerated rather than extended — and every migration written
+        // against them describes a database that no user has.
+        (1..3).forEach { version ->
+            val text = exportedSchema(version)
+            assertTrue(
+                "schema v$version was rewritten with the bookmarks table",
+                !text.contains("bookmarks"),
+            )
+        }
+    }
+
+    @Test
     fun `exported schema v2 matches the entity`() {
         val text = exportedSchema(version = 2)
 
@@ -93,6 +148,34 @@ class MigrationContractTest {
 
         migrate(recordingDb)
         return statements
+    }
+
+    /**
+     * The `CREATE TABLE` of [table] as Room exported it for [version], with Room's `${TABLE_NAME}`
+     * placeholder resolved.
+     *
+     * WHY the migration is compared against the export instead of a hand-written copy of the
+     * statement: two hand-written copies of one schema is exactly how a migration and an entity drift
+     * apart. Comparing them makes any change to the entity fail this test until the migration is
+     * updated to match, which is the review the risk item asks for.
+     */
+    private fun exportedCreateSql(version: Int, table: String): String {
+        val text = exportedSchema(version)
+        // Each entity in the export is a block that starts with its `tableName`, and its `createSql`
+        // uses Room's `${TABLE_NAME}` placeholder instead of the name. Anchoring on the block is what
+        // keeps this from silently reading the *other* table's statement.
+        val blockStart = text.indexOf("\"tableName\": \"$table\"")
+        assertTrue("table $table not found in schema v$version", blockStart >= 0)
+
+        val statementKey = "\"createSql\": \""
+        val statementStart = text.indexOf(statementKey, startIndex = blockStart)
+        assertTrue("createSql of $table not found in schema v$version", statementStart > blockStart)
+
+        val sqlStart = statementStart + statementKey.length
+        val sqlEnd = text.indexOf('"', startIndex = sqlStart)
+        assertTrue("unterminated createSql of $table in schema v$version", sqlEnd > sqlStart)
+
+        return text.substring(sqlStart, sqlEnd).replace("\${TABLE_NAME}", table)
     }
 
     /** Reads an exported schema and asserts it belongs to the version the test is about. */

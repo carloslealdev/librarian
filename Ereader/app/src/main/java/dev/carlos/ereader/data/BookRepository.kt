@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Log
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
+import dev.carlos.ereader.data.local.BookmarkDao
+import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.data.scan.LibraryScanner
 import dev.carlos.ereader.data.scan.ScanResult
 import dev.carlos.ereader.model.Book
@@ -31,6 +33,14 @@ import kotlinx.coroutines.launch
  */
 class BookRepository internal constructor(
     private val bookDao: BookDao,
+    /**
+     * The bookmark table (M4/T6, S6).
+     *
+     * A separate DAO rather than more methods on [bookDao]: bookmarks are a sibling table, and the
+     * library DAO's job (scan results, reading positions) must stay reviewable on its own — the
+     * migration tripwires depend on it only ever touching `books`.
+     */
+    private val bookmarkDao: BookmarkDao,
     /**
      * "Scan the granted folder", the only capability [rescan] needs from [LibraryScanner].
      *
@@ -65,10 +75,12 @@ class BookRepository internal constructor(
      */
     constructor(
         bookDao: BookDao,
+        bookmarkDao: BookmarkDao,
         scanner: LibraryScanner,
         writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     ) : this(
         bookDao = bookDao,
+        bookmarkDao = bookmarkDao,
         scanLibrary = { treeUri -> scanner.scan(treeUri) },
         writeScope = writeScope,
     )
@@ -238,6 +250,75 @@ class BookRepository internal constructor(
             ),
         )
     }
+
+    /**
+     * The book's bookmarks, newest first **not** applied here: the sheet asks
+     * `EpubBookmarks.newestFirst` for the order, because the order is a display rule (see
+     * [BookmarkDao]).
+     *
+     * WHY the entity type reaches the UI: a bookmark row *is* the shape the sheet draws (label,
+     * locator, creation day). Mapping it to a second type would add a parallel model with no rule of
+     * its own; the only derived value — the progress percentage — comes from decoding the locator,
+     * which happens where the sheet builds its rows.
+     */
+    fun observeBookmarks(bookId: String): Flow<List<BookmarkEntity>> =
+        bookmarkDao.observeForBook(bookId)
+
+    /**
+     * Stores one bookmark for [bookId] (M4/T6, S6).
+     *
+     * Non-suspending and **not** queued behind [positionWrites] on purpose, unlike the reading
+     * positions:
+     *  - the position queue exists to preserve *order* ("the last position the user saw is the last
+     *    state in the row"). Bookmarks have no such invariant: each is an independent new row, so two
+     *    of them racing cannot overwrite each other;
+     *  - what a bookmark does need is to outlive the composition that asked for it. The user taps the
+     *    button and may leave the reader immediately; a coroutine launched from the screen's scope
+     *    would be cancelled on the way out and the bookmark silently lost. [writeScope] is exactly the
+     *    scope that survives that (the same reason the final position flush uses it).
+     *
+     * A failed write is reported, not swallowed: a bookmark that vanishes is otherwise invisible.
+     */
+    fun saveBookmark(
+        bookId: String,
+        locator: String,
+        label: String,
+        createdAtEpochDay: Long,
+    ) {
+        writeScope.launch {
+            try {
+                bookmarkDao.insert(
+                    BookmarkEntity(
+                        bookId = bookId,
+                        locator = locator,
+                        label = label,
+                        createdAtEpochDay = createdAtEpochDay,
+                    ),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                logBookmarkWriteFailure(error)
+            }
+        }
+    }
+
+    /**
+     * Deletes one bookmark (S6). Non-suspending for the same reason as [saveBookmark]: the tap that
+     * removes a bookmark usually ends the interaction, and the write must not depend on the screen
+     * staying alive to finish it.
+     */
+    fun deleteBookmark(id: Long) {
+        writeScope.launch {
+            try {
+                bookmarkDao.delete(id)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                logBookmarkWriteFailure(error)
+            }
+        }
+    }
 }
 
 /**
@@ -249,6 +330,17 @@ class BookRepository internal constructor(
  */
 private fun logPositionWriteFailure(error: Exception) {
     Log.w("BookRepository", "Reading position not saved; reopening this book resumes earlier", error)
+}
+
+/**
+ * The [BookRepository.deleteBookmark] / [BookRepository.saveBookmark] counterpart of
+ * [logPositionWriteFailure].
+ *
+ * A separate line (rather than reusing the position sink) because the two failures mean different
+ * things to a reader: a lost position moves the book, a lost bookmark disappears from a list.
+ */
+private fun logBookmarkWriteFailure(error: Exception) {
+    Log.w("BookRepository", "Bookmark change not saved; the bookmarks list may be out of date", error)
 }
 
 internal fun BookEntity.toUiModel(): Book = Book(

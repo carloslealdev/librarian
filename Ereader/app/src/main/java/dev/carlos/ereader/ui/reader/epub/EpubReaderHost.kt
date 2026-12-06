@@ -21,9 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.carlos.ereader.data.ReaderSettings
 import dev.carlos.ereader.model.Book
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +63,10 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  *   live position, and called back into when the user picks a chapter or drags the slider. Never
  *   null: the screen owns the instance, so the drawer and the slider stay mounted through the loading
  *   and error states — with nothing to show, which is a state they already represent.
+ * @param searchState the S5 seam (M4/T6): filled here with "this book is searchable" and the runner that
+ *   walks the engine's iterator, because only this file has the open publication.
+ * @param bookmarkState the S6 seam (M4/T6): filled here with the live position (for the button's icon
+ *   state) and with the capture lambda a tap uses to bookmark exactly where the user is.
  * @param onLocatorChanged receives the reading position as a Readium [Locator] when it is worth
  *   persisting (M4/T3): debounced while reading (a reflowable text reports a position on every scroll
  *   frame) and always once on exit. The callback decides *where* it goes; this file only decides
@@ -70,6 +77,8 @@ internal fun EpubReaderHost(
     book: Book,
     settings: ReaderSettings,
     navigationState: EpubNavigationState,
+    searchState: EpubSearchState,
+    bookmarkState: EpubBookmarkState,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -128,6 +137,8 @@ internal fun EpubReaderHost(
             publication = state.publication,
             settings = settings,
             navigationState = navigationState,
+            searchState = searchState,
+            bookmarkState = bookmarkState,
             onLocatorChanged = onLocatorChanged,
             modifier = modifier,
         )
@@ -144,6 +155,17 @@ internal fun EpubReaderHost(
 private const val POSITION_WRITE_DEBOUNCE_MS = 500L
 
 /**
+ * How long the search waits after the last keystroke before it asks the engine.
+ *
+ * WHY a search needs this and the position writer gets by on 500 ms of its own: a full-book search reads
+ * and decodes every resource in the spine, so doing it once per keystroke turns typing "sandworm" into
+ * eight scans of the book. A search is *restarted* (the previous job is cancelled and its iterator
+ * closed) rather than debounced with a timer, so a fast typist starts one scan; the spinner shows during
+ * the wait, which is why 300 ms does not read as lag.
+ */
+private const val SEARCH_DEBOUNCE_MS = 300L
+
+/**
  * The live rendition plus the effects it needs: the reading-mode preference (S1), the position
  * observer with its write policy (S2/T3), and the navigation aids (S4/T4: the table of contents the
  * drawer renders and the two jumps — chapter and progression — it can ask for).
@@ -157,6 +179,8 @@ private fun ReadyRendition(
     settings: ReaderSettings,
     publication: Publication,
     navigationState: EpubNavigationState,
+    searchState: EpubSearchState,
+    bookmarkState: EpubBookmarkState,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -217,6 +241,16 @@ private fun ReadyRendition(
                     fragment = locator.locations.fragments.firstOrNull(),
                     totalProgression = locator.locations.totalProgression,
                 )
+                // S6: the same emission keeps the bookmark button honest. It is the *live* position (not
+                // the debounced one handed to the writer below), because the button has to answer "is
+                // this page bookmarked" for the page the user is looking at right now.
+                bookmarkState.updatePosition(
+                    EpubBookmarkPosition(
+                        href = locator.href.toString(),
+                        progression = locator.locations.progression,
+                        position = locator.locations.position,
+                    ),
+                )
             }
     }
 
@@ -233,6 +267,11 @@ private fun ReadyRendition(
     // so a tap can never reach a closed navigator. `goTo` is suspend, so the jump runs in this
     // composition's scope: leaving the reader cancels a jump in flight, which is the right answer
     // (the navigator it was aiming at is being torn down).
+    //
+    // M4/T6 adds two more actions to the same block (S5 search, S6 bookmark capture) because they need
+    // exactly the same thing: an open publication plus this composition's scope, and they must be torn
+    // down with it — a search running against a closed publication would be reading from a container
+    // whose streams are gone.
     val scope = rememberCoroutineScope()
     DisposableEffect(controller, publication, tableOfContents) {
         val navigator = controller
@@ -251,7 +290,76 @@ private fun ReadyRendition(
                     scope.launch { navigator.goTo(link.url()) }
                 }
             }
-            onDispose { navigationState.clearJumpHandlers() }
+            // S5/S6: both the search panel and the bookmark list carry a serialized locator, because
+            // that is what the engine produced and the database stores. Decoding it is this file's job
+            // — it is the only one allowed to name Readium types — and a blob that cannot be decoded
+            // (a partial write, an older format) leaves the reader where it is instead of crashing.
+            navigationState.jumpToLocator = { json ->
+                EpubLocatorJson.decode(json)?.let { locator ->
+                    scope.launch { navigator.goTo(ReflowableWebGoLocation(locator)) }
+                }
+            }
+
+            // S5: the search engine, installed as one runner over the open publication. A new query
+            // cancels the previous job — that cancellation is also what closes the previous
+            // SearchIterator (see EpubTextSearch), so retyping a word cannot leave an iterator walking
+            // the book in the background.
+            val textSearch = EpubTextSearch(publication) { href -> tableOfContents.title(href) }
+            searchState.available = textSearch.isAvailable
+            var searchJob: Job? = null
+            searchState.runSearch = { query ->
+                searchJob?.cancel()
+                searchJob = scope.launch {
+                    try {
+                        // Give a fast typist a moment to finish (
+                        // see SEARCH_DEBOUNCE_MS). Cancelling this job cancels this delay.
+                        delay(SEARCH_DEBOUNCE_MS)
+
+                        // Collected on the main dispatcher (the flow's work happens on Default), so the
+                        // state writes below are ordinary main-thread state updates.
+                        textSearch.search(query).collect { batch -> searchState.onBatch(batch) }
+                        searchState.onFinished()
+                    } catch (cancellation: CancellationException) {
+                        // Cancelled by a newer query, by closing the panel, or by leaving the reader:
+                        // not a failure to report, and swallowing it here would keep the job alive.
+                        throw cancellation
+                    } catch (error: Exception) {
+                        searchState.onFailed()
+                    }
+                }
+            }
+            searchState.cancelSearch = {
+                searchJob?.cancel()
+                searchJob = null
+            }
+
+            // S6: capture the place the user is at *now*. It reads the live locator rather than the
+            // debounced one (up to half a second old, or a whole page away right after a page turn),
+            // and labels it like a search row: chapter, then text, then file name.
+            bookmarkState.captureCurrent = {
+                val locator = latestLocator.value
+                if (locator == null) {
+                    null
+                } else {
+                    val href = locator.href.toString()
+                    EpubBookmarkCandidate(
+                        locator = EpubLocatorJson.encode(locator),
+                        label = EpubBookmarks.label(
+                            chapterTitle = tableOfContents.title(href),
+                            snippet = locator.text.highlight,
+                            href = href,
+                        ),
+                    )
+                }
+            }
+
+            onDispose {
+                navigationState.clearJumpHandlers()
+                searchJob?.cancel()
+                searchJob = null
+                searchState.clearHandlers()
+                bookmarkState.clearHandlers()
+            }
         }
     }
 
@@ -292,6 +400,18 @@ private class EpubToc(
     private val links: Map<Int, Link>,
 ) {
     fun link(id: Int): Link? = links[id]
+
+    /**
+     * The title of the TOC entry that owns [href], or null when the table of contents has none.
+     *
+     * Used to label search results and bookmarks (M4/T6): both describe a *place*, and the chapter is
+     * what a reader recognises it by. Reuses [EpubTableOfContents.currentIndex], so the three href
+     * notations that comparison already reconciles are reconciled here too.
+     */
+    fun title(href: String): String? {
+        val index = EpubTableOfContents.currentIndex(entries, href) ?: return null
+        return entries.getOrNull(index)?.title
+    }
 }
 
 /**

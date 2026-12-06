@@ -32,6 +32,33 @@
     <string name="epub_reader_toc_empty">This book has no table of contents.</string>
     <string name="epub_reader_progress_slider">Reading progress slider</string>
     <string name="epub_reader_progress_percent">%1$d%%</string>
+    <!-- EPUB in-book search (M4/T6, S5/R18 "Text search inside the book", EPUB only per D3). One
+         string per state: "searching", "nothing found" and "the engine failed" are three different
+         answers, and a shared "no results" would report the last two as if the word is not in the book. -->
+    <string name="epub_reader_search">Search in book</string>
+    <string name="epub_reader_search_title">Search in this book</string>
+    <string name="epub_reader_search_placeholder">Word or phrase</string>
+    <string name="epub_reader_search_clear">Clear search</string>
+    <string name="epub_reader_search_searching">Searching…</string>
+    <string name="epub_reader_search_empty">No results for “%1$s”.</string>
+    <string name="epub_reader_search_results_truncated">%1$d results · showing the first %2$d</string>
+    <string name="epub_reader_search_failed">The search could not be completed. Try again.</string>
+    <string name="epub_reader_search_unavailable">This book cannot be searched.</string>
+    <!-- Plurals, so a one-result search does not read "1 results". -->
+    <plurals name="epub_reader_search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- EPUB bookmarks (M4/T6, S6/R16 "Bookmarks"). "Add" and "Remove" are the same button in two
+         states: the description has to follow the icon, or a screen reader announces an action the tap
+         would not perform. -->
+    <string name="epub_reader_bookmark_add">Bookmark this page</string>
+    <string name="epub_reader_bookmark_remove">Remove bookmark</string>
+    <string name="epub_reader_bookmarks">Bookmarks</string>
+    <string name="epub_reader_bookmarks_title">Bookmarks</string>
+    <string name="epub_reader_bookmarks_empty">No bookmarks yet. Use the bookmark button to save your place.</string>
+    <string name="epub_reader_bookmark_delete">Delete bookmark</string>
+    <string name="epub_reader_bookmark_untitled">Bookmark</string>
     <!-- EPUB reading settings (M4/T5, S3/R14). The theme and font names are user-visible choices, not
          enum names: "OpenDyslexic" is what the typeface is called, "OPEN_DYSLEXIC" is how the store
          writes it down. The value formats exist so a translated build can reorder number and unit. -->

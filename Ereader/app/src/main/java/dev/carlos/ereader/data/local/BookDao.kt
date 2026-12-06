@@ -83,6 +83,12 @@ abstract class BookDao {
      * resetting progress, last-opened day, resume page, EPUB locator or "added" day. The read and the
      * write must live in the same transaction, otherwise a concurrent rescan could merge against a
      * stale row.
+     *
+     * Bookmarks survive it because this function only ever touches `books` (M4/T6, S6): they live in
+     * their own table keyed by the same stable book id (`BookmarkDao`), so a rescan — which reads and
+     * writes *books* rows only — cannot reach them. That is a property of this statement list, not an
+     * accident of the merge: no `DELETE FROM bookmarks` may ever be added here, and a book that
+     * disappears from the folder keeps its rows until M6 owns the cascade.
      */
     @Transaction
     open suspend fun replaceAll(books: List<BookEntity>) {

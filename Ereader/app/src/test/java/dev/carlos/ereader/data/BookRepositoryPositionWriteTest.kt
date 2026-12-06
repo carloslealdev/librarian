@@ -2,6 +2,8 @@ package dev.carlos.ereader.data
 
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
+import dev.carlos.ereader.data.local.BookmarkDao
+import dev.carlos.ereader.data.local.BookmarkEntity
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -37,6 +39,9 @@ class BookRepositoryPositionWriteTest {
 
     private fun repository(scope: CoroutineScope = testScope()): BookRepository = BookRepository(
         bookDao = dao,
+        // These tests are about the reading-position queue (M4/T4); bookmarks (M4/T6) are a separate
+        // table with its own rules, tested where those rules live (EpubBookmarksTest).
+        bookmarkDao = NoBookmarks(),
         // These tests never scan, and a scan would need a real SAF tree on a device.
         scanLibrary = { throw UnsupportedOperationException("this test never scans") },
         writeScope = scope,
@@ -237,6 +242,22 @@ class BookRepositoryPositionWriteTest {
             """{"href":"/OEBPS/chapter3.xhtml","type":"application/xhtml+xml",""" +
                 """"locations":{"progression":0.42,"totalProgression":0.42}}"""
     }
+}
+
+/**
+ * A [BookmarkDao] that stores nothing, for the tests whose subject is the position queue.
+ *
+ * Hand-written instead of a mock: [BookmarkDao] is an abstract class Room implements, so this is four
+ * one-line overrides. A test that needed real bookmark rows would be a bookmark test, not this one.
+ */
+private class NoBookmarks : BookmarkDao() {
+    override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
+
+    override suspend fun insert(bookmark: BookmarkEntity): Long = 0L
+
+    override suspend fun delete(id: Long) = Unit
+
+    override suspend fun deleteForBook(bookId: String) = Unit
 }
 
 /**

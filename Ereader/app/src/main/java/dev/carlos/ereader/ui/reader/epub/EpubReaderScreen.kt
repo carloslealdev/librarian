@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,13 +46,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.R
+import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.ReaderBrightness
 import dev.carlos.ereader.data.ReaderPreferences
 import dev.carlos.ereader.data.ReaderSettings
+import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.ui.reader.ImmersiveReadingEffect
 import dev.carlos.ereader.ui.reader.ReaderBrightnessEffect
 import java.time.LocalDate
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -71,9 +78,9 @@ data class EpubReadingPositionUpdate(
 )
 
 /**
- * Reflowable EPUB reader (M4/T2, T4, T5): the screen the library opens for an `.epub` file.
+ * Reflowable EPUB reader (M4/T2, T3, T4, T5, T6): the screen the library opens for an `.epub` file.
  *
- * Four specs meet here:
+ * Six specs meet here:
  * - **S1** — "EPUB (reflowable) rendering: paginated mode and scroll mode". The rendition itself is
  *   Readium's Compose navigator ([EpubReaderHost]); this screen adds the chrome action that switches
  *   between its two layouts. Since T5 the mode is also a *persisted* setting (S3), so the choice
@@ -89,18 +96,28 @@ data class EpubReadingPositionUpdate(
  *   [EpubTableOfContents] and [EpubProgress], where they are unit tested on the JVM.
  * - **S7** — a file we cannot read says *why*. The messages live in `strings.xml` and are mapped by
  *   [EpubOpenFailure], one case per situation.
- *
- * WHAT is deliberately missing (other M4 tasks own it, so the seams stay visible):
- * - T6 adds search and bookmarks. Both are S4 neighbours (a bar or a sheet opened from the top bar),
- *   which is why the chrome actions are [EpubReaderTopBar] parameters: a new action is one more
- *   `IconButton`, not a redesign of this file.
- * - M6 owns reading settings *outside* the reader (and R17's "keep screen on"). The brightness effect
- *   is scoped to this screen on purpose: dimming the window is a property of reading.
+ * - **S5** — "Text search inside the book (EPUB only; PDF has no text layer in v1 — D3)" (T6). The
+ *   search action opens [EpubSearchSheet]; the engine itself lives in the host (it needs the open
+ *   publication) behind [EpubSearchState].
+ * - **S6** — "Bookmarks" (T6). Two surfaces: the toggle in the bar marks the place the user is at, and
+ *   [EpubBookmarksSheet] lists this book's bookmarks. Both go through the repository, and the rows live
+ *   in their own Room table, which is what makes them survive a rescan.
  *
  * **S2 — exact resume** (T3): the position the user leaves on is persisted as a Readium locator (see
  * [EpubReadingPositionUpdate]) and handed back to the navigator when the book is opened again. The
  * page-granular `lastPage` of the PDF reader is untouched: for reflowable text a page number is not
  * a position.
+ *
+ * WHAT is deliberately missing:
+ * - The M6 cascade from deleting a book to its bookmarks (see the TODO(M6) in `BookmarkEntity`):
+ *   deleting a book is an M6 flow and does not exist yet, so the cascade would be code nobody can
+ *   reach.
+ * - M6 owns reading settings *outside* the reader (and R17's "keep screen on"). The brightness effect
+ *   is scoped to this screen on purpose: dimming the window is a property of reading.
+ *
+ * The chrome is [EpubReaderTopBar]'s parameter list on purpose: a new action (search, the bookmark
+ * toggle, the bookmark list — all added here in T6) is one more `IconButton`, not a redesign of this
+ * file.
  *
  * @param book the latched library snapshot of the tapped book
  *   (see [dev.carlos.ereader.ui.reader.rememberBookSnapshot]).
@@ -138,11 +155,35 @@ fun EpubReaderScreen(
     // slider are readers of it. Remembered at screen level because it must survive the host
     // recomposing when a setting changes.
     val navigationState = remember { EpubNavigationState() }
+    // S5 + S6 (M4/T6): the two new seams, remembered at screen level for the same reason — a settings
+    // change recomposes the host, and a search in flight or a visible "bookmarked" icon must not be
+    // thrown away by that.
+    val searchState = remember { EpubSearchState() }
+    val bookmarkState = remember { EpubBookmarkState() }
+    // The bookmark list is data, not state: it comes from Room through the repository, which is why the
+    // screen resolves the graph exactly like it does for the position writer and the settings.
+    val repository = rememberBookRepository()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     // Saveable (unlike the settings themselves): a rotation with the sheet open should not drop it, and
     // "the sheet is open" is a transient UI fact, not a preference to persist.
     var settingsSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // Same rule for the two T6 sheets (S5, S6).
+    var searchSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var bookmarksSheetOpen by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // S6: this book's bookmarks. `null` id means the row vanished between the tap and the open (a rescan
+    // while the library was showing it): there is nothing to observe, and observing "" would be a
+    // query for bookmarks of a book that does not exist.
+    val bookId = book?.id
+    val bookmarkRows: List<BookmarkEntity> by remember(bookId, repository) {
+        if (bookId == null) flowOf(emptyList()) else repository.observeBookmarks(bookId)
+    }.collectAsState(initial = emptyList())
+    // Decoded once per change of the stored rows (the mapping needs `org.json`, see EpubLocatorJson).
+    val bookmarkEntries = remember(bookmarkRows) { bookmarkRows.toBookmarkEntries() }
+    // The toggle's state: the bookmark that already covers the page the user is looking at, if any.
+    // Recomputes on every position change because `currentPosition` is observed state.
+    val bookmarkHereId = EpubBookmarks.findAt(bookmarkEntries, bookmarkState.currentPosition)
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -191,6 +232,37 @@ fun EpubReaderScreen(
                         }
                     },
                     onOpenSettings = { settingsSheetOpen = true },
+                    // S5: disabled until the open publication reports a search service. A book that is
+                    // still opening is not a book without search, so the action waits instead of
+                    // opening a panel that could only say "cannot be searched".
+                    searchAvailable = searchState.available,
+                    onOpenSearch = { searchSheetOpen = true },
+                    // S6: the toggle needs a position to bookmark — the navigator reports one a frame or
+                    // two after the book is laid out. Until then a disabled button is the honest state.
+                    bookmarkAvailable = bookmarkState.currentPosition != null,
+                    bookmarked = bookmarkHereId != null,
+                    onToggleBookmark = {
+                        val current = book
+                        val existing = bookmarkHereId
+                        when {
+                            // A second tap on an already-bookmarked page removes that bookmark: one
+                            // button, one meaning ("this page is / is not bookmarked"), never a duplicate
+                            // row for the same place.
+                            existing != null -> repository.deleteBookmark(existing)
+
+                            current != null -> bookmarkState.candidate()?.let { candidate ->
+                                repository.saveBookmark(
+                                    bookId = current.id,
+                                    locator = candidate.locator,
+                                    label = candidate.label,
+                                    // Today, not the day reading started: the list is ordered by when the
+                                    // bookmark was made, and a session can run past midnight.
+                                    createdAtEpochDay = LocalDate.now().toEpochDay(),
+                                )
+                            }
+                        }
+                    },
+                    onOpenBookmarks = { bookmarksSheetOpen = true },
                 )
             },
         ) { innerPadding ->
@@ -224,6 +296,11 @@ fun EpubReaderScreen(
                             book = current,
                             settings = settings,
                             navigationState = navigationState,
+                            // S5 + S6 (M4/T6): the host installs the search runner and the bookmark
+                            // capture, because it is the only place with the open publication and the
+                            // live locator.
+                            searchState = searchState,
+                            bookmarkState = bookmarkState,
                             // S2/R13: the host hands us a locator when it is worth persisting (debounced
                             // while reading, flushed on exit). Deriving progress here keeps the reader
                             // free of Room and of the library's progress rules — and keeps both testable
@@ -281,15 +358,56 @@ fun EpubReaderScreen(
             onDismissRequest = { settingsSheetOpen = false },
         )
     }
+
+    // S5: the search panel. Closing it stops the engine (S5 requires that a search is not left walking
+    // the book in the background) and resets the query, so reopening behaves like opening search.
+    if (searchSheetOpen) {
+        EpubSearchSheet(
+            state = searchState,
+            onResultSelected = { result ->
+                // Navigate first, then close: the sheet then slides away over the page the user asked
+                // for instead of over the one they were leaving.
+                navigationState.goToLocator(result.locator)
+                searchSheetOpen = false
+                searchState.reset()
+            },
+            onDismissRequest = {
+                searchSheetOpen = false
+                searchState.reset()
+            },
+        )
+    }
+
+    // S6: the bookmark list. Deleting goes through the repository, so the Room Flow re-emits and both the
+    // list and the toggle icon follow without a manual reload.
+    if (bookmarksSheetOpen) {
+        EpubBookmarksSheet(
+            bookmarks = bookmarkEntries,
+            onBookmarkSelected = { entry ->
+                navigationState.goToLocator(entry.locator)
+                bookmarksSheetOpen = false
+            },
+            onDeleteBookmark = { id -> repository.deleteBookmark(id) },
+            onDismissRequest = { bookmarksSheetOpen = false },
+        )
+    }
 }
 
 /**
- * The reading chrome of the EPUB reader: back, table of contents, reading mode and settings.
+ * The reading chrome of the EPUB reader: back, table of contents, bookmarks, search, reading mode and
+ * settings.
  *
  * Extracted from [EpubReaderScreen] so the drawer and the rendition cannot push it deeper into the
- * layout, and so T6 (search, bookmarks) grows a list of actions in one obvious place. The actions
- * describe what a tap *does* ("switch to scroll mode"), never the current state: an action button that
- * reads "scroll" while the book is already scrolling is the classic way to make a toggle unusable.
+ * layout, and so a new action is added in one obvious place (T6 added two: search and the bookmark
+ * toggle, plus the bookmark list). The actions describe what a tap *does* ("switch to scroll mode",
+ * "remove bookmark"), never the current state: an action button that reads "scroll" while the book is
+ * already scrolling is the classic way to make a toggle unusable. The one exception is the bookmark
+ * icon, whose *shape* (outlined vs filled) is the state — that is what a bookmark toggle looks like
+ * everywhere, and its content description follows the shape instead.
+ *
+ * WHY every action is a parameter and none is looked up here: the bar owns no state. It renders what
+ * the screen computed (a mode, an availability flag, whether this page is bookmarked) and reports taps,
+ * which is what keeps it previewable and keeps Readium and Room out of the drawing code.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -299,6 +417,12 @@ private fun EpubReaderTopBar(
     onBack: () -> Unit,
     tableOfContentsAvailable: Boolean,
     onOpenTableOfContents: () -> Unit,
+    searchAvailable: Boolean,
+    onOpenSearch: () -> Unit,
+    bookmarkAvailable: Boolean,
+    bookmarked: Boolean,
+    onToggleBookmark: () -> Unit,
+    onOpenBookmarks: () -> Unit,
     onToggleMode: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -319,6 +443,42 @@ private fun EpubReaderTopBar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.List,
                     contentDescription = stringResource(R.string.epub_reader_toc),
+                )
+            }
+            // S6: the bookmark toggle. Two different actions in one place (add / remove), so the icon
+            // and the description both follow `bookmarked` — a filled bookmark that would *add* one is
+            // the single most confusing state this bar can be in.
+            IconButton(onClick = onToggleBookmark, enabled = bookmarkAvailable) {
+                Icon(
+                    imageVector = if (bookmarked) {
+                        Icons.Filled.Bookmark
+                    } else {
+                        Icons.Outlined.BookmarkBorder
+                    },
+                    contentDescription = stringResource(
+                        if (bookmarked) {
+                            R.string.epub_reader_bookmark_remove
+                        } else {
+                            R.string.epub_reader_bookmark_add
+                        },
+                    ),
+                )
+            }
+            // S6: the list of this book's bookmarks (a sheet, see EpubBookmarksSheet). The plural
+            // ribbon glyph, so it is not mistaken for the toggle right next to it. Enabled even before the
+            // navigator reports a position: reading (and deleting from) the list is data, and a tap on a
+            // row only needs the navigator that is being created — not a position anyone has visited.
+            IconButton(onClick = onOpenBookmarks) {
+                Icon(
+                    imageVector = Icons.Filled.Bookmarks,
+                    contentDescription = stringResource(R.string.epub_reader_bookmarks),
+                )
+            }
+            // S5: in-book search.
+            IconButton(onClick = onOpenSearch, enabled = searchAvailable) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = stringResource(R.string.epub_reader_search),
                 )
             }
             // S3: "Aa" is the glyph every reading app uses for text appearance, which makes it the one
@@ -362,10 +522,7 @@ private fun EpubReaderTopBar(
  */
 @Composable
 private fun rememberReadingPositionWriter(): (EpubReadingPositionUpdate) -> Unit {
-    val context = LocalContext.current
-    val repository = remember(context.applicationContext) {
-        (context.applicationContext as EreaderApplication).appContainer.bookRepository
-    }
+    val repository = rememberBookRepository()
 
     return remember(repository) {
         { update ->
@@ -376,6 +533,21 @@ private fun rememberReadingPositionWriter(): (EpubReadingPositionUpdate) -> Unit
                 lastOpenedEpochDay = update.lastOpenedEpochDay,
             )
         }
+    }
+}
+
+/**
+ * The app's single [BookRepository], resolved from the process-wide graph.
+ *
+ * Shared by the position writer (S2), the bookmark writes (S6) and the bookmark list: one lookup in one
+ * place, so the reader cannot end up with two repositories (two write queues) by resolving them
+ * separately.
+ */
+@Composable
+private fun rememberBookRepository(): BookRepository {
+    val context = LocalContext.current
+    return remember(context.applicationContext) {
+        (context.applicationContext as EreaderApplication).appContainer.bookRepository
     }
 }
 

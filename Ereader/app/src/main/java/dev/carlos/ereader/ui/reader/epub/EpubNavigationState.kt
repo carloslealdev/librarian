@@ -55,6 +55,16 @@ internal class EpubNavigationState {
     internal var jumpToProgression: (Double) -> Unit = {}
     internal var jumpToEntry: (EpubTocEntry) -> Unit = {}
 
+    /**
+     * Installed by the host while a navigator is alive: jump to a serialized Readium `Locator`.
+     *
+     * WHY a locator blob and not a model type: the two places that send the reader somewhere else
+     * without knowing the position (a search result and a bookmark, M4/T6) already carry exactly that
+     * blob — it is what the engine produced and what the database stores. Decoding it is the host's job
+     * (it is the only place that may name Readium types), so the chrome can keep passing plain strings.
+     */
+    internal var jumpToLocator: (String) -> Unit = {}
+
     /** Called by the host once the publication's TOC has been read (S4). */
     fun updateTableOfContents(entries: List<EpubTocEntry>) {
         tableOfContents = entries
@@ -85,9 +95,18 @@ internal class EpubNavigationState {
         jumpToEntry(entry)
     }
 
+    /**
+     * S5/S6: a search result or a bookmark was tapped (M4/T6). Same contract as [goTo]: the chrome
+     * asks, the host navigates, and a tap before a navigator exists is a no-op.
+     */
+    fun goToLocator(locator: String) {
+        jumpToLocator(locator)
+    }
+
     /** The navigator is gone (the publication closed): taps must not reach a dead controller. */
     internal fun clearJumpHandlers() {
         jumpToProgression = {}
         jumpToEntry = {}
+        jumpToLocator = {}
     }
 }

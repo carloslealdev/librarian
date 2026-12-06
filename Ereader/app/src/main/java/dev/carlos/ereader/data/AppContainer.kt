@@ -5,6 +5,7 @@ import androidx.room.Room
 import dev.carlos.ereader.data.local.EreaderDatabase
 import dev.carlos.ereader.data.local.MIGRATION_1_2
 import dev.carlos.ereader.data.local.MIGRATION_2_3
+import dev.carlos.ereader.data.local.MIGRATION_3_4
 import dev.carlos.ereader.data.scan.LibraryScanner
 
 /**
@@ -26,12 +27,16 @@ class AppContainer(context: Context) {
      * Why no fallbackToDestructiveMigration: a real library (and its reading state) already lives
      * on users' devices. A missing migration must crash loudly in development instead of silently
      * wiping the books it was supposed to preserve (S2, S4).
+     *
+     * Every migration is registered here in order: adding one to `EreaderDatabase.kt` and forgetting
+     * this list makes Room throw at open time on a device that is still on the old version — which is
+     * exactly the upgrade path this app is installed through.
      */
     private val database: EreaderDatabase = Room.databaseBuilder(
         appContext,
         EreaderDatabase::class.java,
         "ereader.db",
-    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
 
     private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
 
@@ -48,5 +53,9 @@ class AppContainer(context: Context) {
     val readerPreferences: ReaderPreferences = ReaderPreferences(appContext)
 
     /** Room + scanner: the library data the screens observe (S2, S5). */
-    val bookRepository: BookRepository = BookRepository(database.bookDao(), libraryScanner)
+    val bookRepository: BookRepository = BookRepository(
+        bookDao = database.bookDao(),
+        bookmarkDao = database.bookmarkDao(),
+        scanner = libraryScanner,
+    )
 }
