@@ -45,6 +45,8 @@ Tech debt (tracked in Engram: e-reader-android-tech-debt-followups):
 - Cascade-delete bookmarks when a book is deleted (TODO(M6) markers in code)
 - Benchmark 1,000+ books (R26)
 - About/licenses screen (BSD-3 notice for Readium)
+- `saveSpoilerHeight` clamps with `coerceIn(0f, 1f)`, which passes NaN through unchanged (advisory
+  from the M5 migration verification) — guard non-finite input
 
 ## ⬜ M7 — Release
 

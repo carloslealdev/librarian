@@ -88,8 +88,9 @@ class BookRepository internal constructor(
     /**
      * One queued reading-position write; private because callers only ever describe a book state.
      *
-     * Two kinds because the two formats resume by different measures (S2): a PDF by page, an EPUB by
-     * a text-relative Readium Locator. Both go through the *same* queue: it makes "the last position
+     * Three kinds: the two formats resume by different measures (S2) — a PDF by page, an EPUB by
+     * a text-relative Readium Locator — and the anti-spoiler mask height is a third, independent
+     * piece of per-book user state (M5/T3). All go through the *same* queue: it makes "the last position
      * the user saw is the last state in the row" true regardless of format, keeps a single DB writer
      * (which Room prefers) and keeps the failure sink of a lost write in one place.
      */
