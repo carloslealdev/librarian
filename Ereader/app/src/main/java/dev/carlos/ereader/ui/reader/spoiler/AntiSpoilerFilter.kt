@@ -25,23 +25,22 @@ import kotlinx.coroutines.delay
 private const val SPOILER_HEIGHT_WRITE_DEBOUNCE_MS = 500L
 
 /**
- * Distance (dp) between the bottom edge of the screen and the drag pill.
+ * Where the drag pill sits relative to the bottom edge, and how much of that edge the filter may
+ * claim as a drag start — both derived from the readers' bottom slider card by
+ * [AntiSpoilerGeometry.pillPlacement].
  *
- * WHY the pill is not at the very bottom: both readers already float their bottom chrome there
+ * WHY it is derived: both readers float their bottom chrome in that corner
  * ([dev.carlos.ereader.ui.reader.ReaderPageSlider] and its EPUB counterpart are `BottomCenter`
- * Material3 sliders about 48 dp tall). A pill on top of a slider would be a target the user cannot
- * reliably hit — the slider is composed after the filter, so it wins hit-testing — and dragging the
- * mask instead of seeking would be equally surprising. Lifting the pill by the slider's height
- * keeps one visual lane per control.
+ * Material3 slider cards, 84 dp tall including their padding). A pill lifted by less than the card
+ * would sit *behind* the card, and the slider is composed after the filter, so it would win
+ * hit-testing and steal the pill's lower half — the mask gesture became unreachable, not just low.
+ * Lifting the pill by the card's full height keeps one visual lane per control, and deriving the
+ * edge zone from that same number stops the two constants from drifting apart again.
  */
-private val DRAG_PILL_BOTTOM_PADDING_DP = 48.dp
-
-/**
- * Bottom zone (dp) a drag may start in for the filter to claim it. Must cover the pill *including*
- * its [DRAG_PILL_BOTTOM_PADDING_DP] offset: the pill's top edge sits ~68-120 dp above the bottom
- * on a phone, so the inherited [AntiSpoilerDragHandle] default of 48 dp would reject every drag.
- */
-private val FILTER_EDGE_ZONE_DP = 96.dp
+private val PILL_PLACEMENT = AntiSpoilerGeometry.pillPlacement(
+    sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+    pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
+)
 
 /**
  * The anti-spoiler filter as both readers mount it (M5/T3, PRD R23 "works over both EPUB and PDF
@@ -66,29 +65,31 @@ fun AntiSpoilerFilter(
 ) {
     val repository = rememberBookRepository()
 
-    // Keyed by book: navigating to another book must re-seed the mask from *that* book's stored
-    // height instead of carrying the previous book's mask over.
-    var heightFraction by remember(bookId) {
-        mutableStateOf(AntiSpoilerGeometry.initialHeightFraction(storedHeightFraction))
-    }
+    // Seed/dedupe/flush policy, keyed by book: navigating to another book must re-seed the mask
+    // from *that* book's stored height instead of carrying the previous book's mask over.
+    val heightStore = remember(bookId) { SpoilerHeightStore(storedHeightFraction) }
+    // Compose recomposes on state reads while [SpoilerHeightStore] stays a plain JVM object, so the
+    // height it holds is mirrored here for rendering. The mirror is written only right after a drag
+    // mutates the holder, so the two cannot disagree.
+    var heightFraction by remember(bookId) { mutableStateOf(heightStore.height) }
     // The height the drag arithmetic is measured against. Zero until the first layout pass, which
     // is why [AntiSpoilerDrag.drag] handles a zero viewport by leaving the fraction untouched.
     var viewportHeightPx by remember(bookId) { mutableStateOf(0) }
 
-    // The height already handed to the writer. The debounced write and the exit flush can describe
-    // the same mask, and every UPDATE re-emits the whole `books` table, so the duplicate is not
-    // free. Seeded with the *stored* value so merely opening a book writes nothing.
-    var savedHeight by remember(bookId) { mutableStateOf(storedHeightFraction) }
-    val saveHeight: (Float) -> Unit = { fraction ->
-        if (fraction != savedHeight) {
-            savedHeight = fraction
-            repository.saveSpoilerHeight(bookId = bookId, heightFraction = fraction)
+    // The writer. It hands the height to the repository only when the mask differs from what is on
+    // disk — so merely opening a book writes nothing — and marks it saved at that very moment, so
+    // the debounced write and the exit flush can never describe the same mask twice (every UPDATE
+    // re-emits the whole `books` table, so the duplicate is not free).
+    val persistHeight: () -> Unit = {
+        if (heightStore.changedSinceSave()) {
+            val height = heightStore.height
+            heightStore.markSaved()
+            repository.saveSpoilerHeight(bookId = bookId, heightFraction = height)
         }
     }
     // The effects below outlive a single recomposition (the debounce even outlives the gesture), so
     // they read the latest writer through a state holder instead of capturing a stale lambda.
-    val currentSaveHeight by rememberUpdatedState(saveHeight)
-    val currentHeightFraction by rememberUpdatedState(heightFraction)
+    val currentPersistHeight by rememberUpdatedState(persistHeight)
 
     // Persistence policy, part 1 — debounce while dragging. A drag emits a delta per frame; writing
     // each one would invalidate the `books` table (and the library Flow behind it) dozens of times
@@ -96,7 +97,7 @@ fun AntiSpoilerFilter(
     // gesture settles, far shorter than a reading session.
     LaunchedEffect(bookId, heightFraction) {
         delay(SPOILER_HEIGHT_WRITE_DEBOUNCE_MS)
-        currentSaveHeight(heightFraction)
+        currentPersistHeight()
     }
 
     // Part 2 — flush on exit. Leaving the reader cancels the effect above, so without this the last
@@ -104,7 +105,7 @@ fun AntiSpoilerFilter(
     // their next visit. The write is deliberately non-suspending: the repository owns a scope that
     // outlives this composition.
     DisposableEffect(bookId) {
-        onDispose { currentSaveHeight(currentHeightFraction) }
+        onDispose { currentPersistHeight() }
     }
 
     Box(
@@ -121,14 +122,15 @@ fun AntiSpoilerFilter(
         AntiSpoilerDragHandle(
             viewportHeightPx = viewportHeightPx,
             onDragDeltaY = { delta ->
-                heightFraction = AntiSpoilerDrag.drag(heightFraction, delta, viewportHeightPx)
+                heightStore.drag(dragDeltaYPx = delta, viewportHeightPx = viewportHeightPx)
+                heightFraction = heightStore.height
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                // Above the readers' bottom sliders instead of underneath them; see
-                // [DRAG_PILL_BOTTOM_PADDING_DP].
-                .padding(bottom = DRAG_PILL_BOTTOM_PADDING_DP),
-            edgeZonePx = with(LocalDensity.current) { FILTER_EDGE_ZONE_DP.roundToPx() },
+                // Above the readers' bottom slider cards instead of underneath them; see
+                // [PILL_PLACEMENT].
+                .padding(bottom = PILL_PLACEMENT.liftDp.dp),
+            edgeZonePx = with(LocalDensity.current) { PILL_PLACEMENT.edgeZoneDp.dp.roundToPx() },
         )
     }
 }

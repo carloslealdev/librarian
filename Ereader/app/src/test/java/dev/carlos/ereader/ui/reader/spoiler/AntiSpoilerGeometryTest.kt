@@ -1,6 +1,7 @@
 package dev.carlos.ereader.ui.reader.spoiler
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -73,6 +74,51 @@ class AntiSpoilerGeometryTest {
         // exactly like a drag would clamp it, so it can never cover more than the viewport or invert.
         assertEquals(1f, AntiSpoilerGeometry.initialHeightFraction(stored = 1.7f), DELTA)
         assertEquals(0f, AntiSpoilerGeometry.initialHeightFraction(stored = -0.2f), DELTA)
+    }
+
+    @Test
+    fun `the drag pill is lifted clear of the readers' slider card`() {
+        // M5/T3 (S2/R22 + S3/R23): the readers' bottom slider cards are 84 dp tall — Surface vertical
+        // padding 12 + Row vertical padding 6 + the 48 dp minimum-interactive Slider + 6 + 12 (see
+        // ReaderPageSlider and EpubProgressSlider). Lifting the pill by only 48 dp put it behind the
+        // card, where the slider's own ~64 dp gesture band stole its lower half.
+        val placement = AntiSpoilerGeometry.pillPlacement(
+            sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+            pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
+        )
+
+        assertEquals(84, AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP)
+        assertEquals(28, AntiSpoilerGeometry.PILL_HEIGHT_DP)
+        assertTrue(placement.liftDp >= AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP)
+        // The edge zone is what [AntiSpoilerDrag.isEdgeStart] compares against: it must reach the
+        // top of the lifted pill plus one margin, or no drag on the pill can ever be claimed.
+        assertTrue(
+            placement.edgeZoneDp >=
+                placement.liftDp + AntiSpoilerGeometry.PILL_HEIGHT_DP + AntiSpoilerGeometry.EDGE_ZONE_MARGIN_DP,
+        )
+    }
+
+    @Test
+    fun `the pill placement follows whatever bottom card it has to clear`() {
+        // Not all bottom chrome is 84 dp: the rule is expressed from the card it clears, so a shorter
+        // card lifts the pill less and the zone shrinks with it instead of staying a magic number.
+        val short = AntiSpoilerGeometry.pillPlacement(sliderCardDp = 60, pillHeightDp = 28)
+        val tall = AntiSpoilerGeometry.pillPlacement(sliderCardDp = 120, pillHeightDp = 28)
+
+        assertTrue(short.liftDp >= 60)
+        assertTrue(tall.liftDp >= 120)
+        assertTrue(tall.liftDp > short.liftDp)
+        assertTrue(short.edgeZoneDp >= short.liftDp + 28 + AntiSpoilerGeometry.EDGE_ZONE_MARGIN_DP)
+    }
+
+    @Test
+    fun `nonsense card and pill sizes never produce a negative placement`() {
+        // Defensive: these are compile-time constants today, but a negative lift would put the pill
+        // outside the box and a negative zone would make `isEdgeStart` reject every gesture.
+        val placement = AntiSpoilerGeometry.pillPlacement(sliderCardDp = -10, pillHeightDp = -5)
+
+        assertTrue(placement.liftDp >= 0)
+        assertTrue(placement.edgeZoneDp >= 0)
     }
 
     private companion object {

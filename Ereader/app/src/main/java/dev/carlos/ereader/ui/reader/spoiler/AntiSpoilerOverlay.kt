@@ -90,6 +90,11 @@ fun AntiSpoilerOverlay(
  * pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
  * the mask tracks the finger smoothly.
  *
+ * Placement: the pill is 28 dp tall (the shared [AntiSpoilerGeometry.PILL_HEIGHT_DP]) and the owner
+ * lifts it above the readers' 84 dp bottom slider card with
+ * [AntiSpoilerGeometry.pillPlacement], which also derives the default [edgeZonePx] — a pill lifted
+ * by less than the card would sit behind it and lose its lower half to the slider's gesture band.
+ *
  * Measurement: the pill's top is read with `positionInParent()`, not `positionInWindow()`. The
  * [viewportHeightPx] it is compared against is the height of the owner's reading box, which is the
  * pill's *parent*, while the window also contains the top app bar — with the bar visible the two
@@ -114,7 +119,7 @@ fun AntiSpoilerDragHandle(
         modifier = modifier
             .onGloballyPositioned { handleTopInParentPx = it.positionInParent().y }
             .width(HANDLE_WIDTH_DP.dp)
-            .height(HANDLE_HEIGHT_DP.dp)
+            .height(AntiSpoilerGeometry.PILL_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(Color.White.copy(alpha = HANDLE_ALPHA))
             .pointerInput(viewportHeightPx, edgeZonePx) {
@@ -140,8 +145,16 @@ fun AntiSpoilerDragHandle(
 }
 
 private const val HANDLE_WIDTH_DP = 108
-private const val HANDLE_HEIGHT_DP = 28
 private const val HANDLE_ALPHA = 0.4f
 
-/** Bottom edge zone (dp) inside which a drag may be claimed; must cover the whole handle pill. */
-private val EDGE_ZONE_DP = 48.dp
+/**
+ * Default bottom edge zone (dp) inside which a drag may be claimed.
+ *
+ * Derived from [AntiSpoilerGeometry.pillPlacement] so it always reaches above the pill's top edge
+ * (lift + pill height + margin) instead of being a second hand-tuned number that can drift below the
+ * pill and make every drag fail [AntiSpoilerDrag.isEdgeStart].
+ */
+private val EDGE_ZONE_DP = AntiSpoilerGeometry.pillPlacement(
+    sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+    pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
+).edgeZoneDp.dp
