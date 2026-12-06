@@ -35,7 +35,7 @@ conversation in Spanish. User is learning Android as we build — every decision
 - **T2** — EpubReaderScreen: ReflowableWebRendition (Compose alpha) with legacy EpubNavigatorFragment
   fallback budget, paginated/scroll toggle (S1), DRM unsupported message (S7) — route: worker — commit: pending
 - **T3** — Locator persistence: Room `locator` column (migration v2→v3) + save/restore wiring (S2)
-  — route: worker — commit: pending — **Risk: item 1 (migration) → independent verification**
+  — route: worker — commit: d357f00 — **Risk: item 1 (migration) → independent verification**
 - **T4** — TOC drawer + progress slider (S4) — route: worker — commit: pending
 - **T5** — Reading settings panel: font size/family, line spacing, margins, day/sepia/night themes,
   brightness (S3) — route: worker — commit: pending
@@ -76,3 +76,12 @@ conversation in Spanish. User is learning Android as we build — every decision
   destination test), and the spike's hardcoded strings move to strings.xml. Known unverified:
   runtime Compose mix (Readium forces ui/foundation 1.12.0 over BOM), S7 DRM classification on a
   real LCP file — both in T7.
+- **L6** (2026-12-05): T2 (c057ed3) + T3 (d357f00) done by worker, both independently reviewed:
+  T2 = real EpubReaderScreen (paginated/scroll toggle via PreferencesController, S7 failure
+  taxonomy in strings.xml, A2 leak windows closed, ReaderDestination + VersionCatalog probes).
+  T3 = Room v3 `locator` column + MIGRATION_2_3 (additive), merge preserves locator, sealed
+  PositionWrite queue keeps the PDF path byte-identical, debounce+flush mirrors the PDF reader.
+  145/145 tests. Independent verification PASS (7/7) incl. real-SQLite row-preservation probes for
+  the chained v1→v2→v3 migration. Worker findings for T7: Locator JSON round trip is device-only
+  (Locator wraps android.net.Uri + org.json — unmockable on JVM); stale-locator behavior (file
+  replaced at same URI) unknown; T7 checklist expanded to 10 device checks in T3's handoff.

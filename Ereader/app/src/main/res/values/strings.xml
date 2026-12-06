@@ -26,4 +26,10 @@
     <string name="epub_reader_error_cancelled">Opening the book was cancelled.</string>
     <string name="epub_reader_switch_to_scroll">Switch to scroll mode</string>
     <string name="epub_reader_switch_to_paginated">Switch to paginated mode</string>
+    <!-- EPUB navigation aids (M4/T4, S4/R15 "Table of contents navigation + progress slider"). -->
+    <string name="epub_reader_toc">Table of contents</string>
+    <string name="epub_reader_toc_title">Contents</string>
+    <string name="epub_reader_toc_empty">This book has no table of contents.</string>
+    <string name="epub_reader_progress_slider">Reading progress slider</string>
+    <string name="epub_reader_progress_percent">%1$d%%</string>
 </resources>

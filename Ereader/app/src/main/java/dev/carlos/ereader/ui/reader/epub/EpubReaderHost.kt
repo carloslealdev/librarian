@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.readium.navigator.web.reflowable.ReflowableWebRendition
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionController
@@ -31,9 +33,11 @@ import org.readium.navigator.web.reflowable.ReflowableWebGoLocation
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionState
 import org.readium.navigator.web.reflowable.preferences.ReflowableWebPreferences
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.isRestricted
+import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.http.DefaultHttpClient
@@ -51,6 +55,10 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  * `dispose()`: whoever created the [Publication] must close it.
  *
  * @param mode the layout the user is reading in (S1); changes are applied to the live navigator.
+ * @param navigationState the S4 seam: filled here with the publication's table of contents and the
+ *   live position, and called back into when the user picks a chapter or drags the slider. Never
+ *   null: the screen owns the instance, so the drawer and the slider stay mounted through the loading
+ *   and error states — with nothing to show, which is a state they already represent.
  * @param onLocatorChanged receives the reading position as a Readium [Locator] when it is worth
  *   persisting (M4/T3): debounced while reading (a reflowable text reports a position on every scroll
  *   frame) and always once on exit. The callback decides *where* it goes; this file only decides
@@ -60,6 +68,7 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
 internal fun EpubReaderHost(
     book: Book,
     mode: EpubReadingMode,
+    navigationState: EpubNavigationState,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -110,7 +119,9 @@ internal fun EpubReaderHost(
 
         is EpubOpenResult.Ready -> ReadyRendition(
             renditionState = state.renditionState,
+            publication = state.publication,
             mode = mode,
+            navigationState = navigationState,
             onLocatorChanged = onLocatorChanged,
             modifier = modifier,
         )
@@ -127,8 +138,9 @@ internal fun EpubReaderHost(
 private const val POSITION_WRITE_DEBOUNCE_MS = 500L
 
 /**
- * The live rendition plus the effects it needs: the reading-mode preference, the position observer
- * and its write policy.
+ * The live rendition plus the effects it needs: the reading-mode preference (S1), the position
+ * observer with its write policy (S2/T3), and the navigation aids (S4/T4: the table of contents the
+ * drawer renders and the two jumps — chapter and progression — it can ask for).
  *
  * Split from its caller so the [DisposableEffect] above cannot be recomposed away by a preference
  * change: the publication's lifetime and the navigator's configuration are different concerns.
@@ -137,6 +149,8 @@ private const val POSITION_WRITE_DEBOUNCE_MS = 500L
 private fun ReadyRendition(
     renditionState: ReflowableWebRenditionState,
     mode: EpubReadingMode,
+    publication: Publication,
+    navigationState: EpubNavigationState,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -178,7 +192,54 @@ private fun ReadyRendition(
     LaunchedEffect(controller) {
         val navigator = controller ?: return@LaunchedEffect
         snapshotFlow { navigator.location }
-            .collect { location -> latestLocator.value = location.toLocator() }
+            .collect { location ->
+                val locator = location.toLocator()
+                latestLocator.value = locator
+                // S4: the same emission drives the slider and the TOC highlight. Reading the live
+                // navigator location (rather than our own writes) is what makes the controls follow
+                // the text in both directions — a page turn, a scroll, a TOC tap and a slider jump
+                // all end up here, so there is one source of truth and no second position model.
+                navigationState.updatePosition(
+                    href = locator.href.toString(),
+                    fragment = locator.locations.fragments.firstOrNull(),
+                    totalProgression = locator.locations.totalProgression,
+                )
+            }
+    }
+
+    // S4: the table of contents is read once per publication (it is static) but only *after* the
+    // publication is open, which is why this lives here and not in the screen: the screen outlives a
+    // failed open and must show "no contents" only for a book that really has none.
+    val tableOfContents = remember(publication) { publication.epubTableOfContents() }
+    LaunchedEffect(tableOfContents) {
+        navigationState.updateTableOfContents(tableOfContents.entries)
+    }
+
+    // S4: the two navigation actions the chrome can trigger. They are installed only while a live
+    // controller exists, and removed when this composition (and with it the publication) goes away,
+    // so a tap can never reach a closed navigator. `goTo` is suspend, so the jump runs in this
+    // composition's scope: leaving the reader cancels a jump in flight, which is the right answer
+    // (the navigator it was aiming at is being torn down).
+    val scope = rememberCoroutineScope()
+    DisposableEffect(controller, publication, tableOfContents) {
+        val navigator = controller
+        if (navigator == null) {
+            onDispose { }
+        } else {
+            navigationState.jumpToProgression = { progression ->
+                scope.launch { navigator.jumpToProgression(publication, progression) }
+            }
+            navigationState.jumpToEntry = { entry ->
+                val link = tableOfContents.link(entry.id)
+                if (link != null) {
+                    // The normalized link URL is what the navigator keys its resources by; going
+                    // through `locatorFromLink` is unnecessary here because a TOC row points at the
+                    // start of a resource (plus an anchor), not at a text position.
+                    scope.launch { navigator.goTo(link.url()) }
+                }
+            }
+            onDispose { navigationState.clearJumpHandlers() }
+        }
     }
 
     LaunchedEffect(latestLocator.value) {
@@ -204,6 +265,80 @@ private fun ReadyRendition(
         state = renditionState,
         modifier = modifier.fillMaxSize(),
     )
+}
+
+/**
+ * The publication's table of contents in the two forms the reader needs.
+ *
+ * [entries] is what the drawer renders (flat, with depth). [links] maps an entry's id back to the
+ * Readium `Link` it came from, which is what a tap navigates to: the tree is converted once, at open
+ * time, instead of re-walking and re-resolving hrefs on every tap.
+ */
+private class EpubToc(
+    val entries: List<EpubTocEntry>,
+    private val links: Map<Int, Link>,
+) {
+    fun link(id: Int): Link? = links[id]
+}
+
+/**
+ * Maps Readium's `tableOfContents` tree onto the pure [EpubTocNode] model (M4/T4, S4).
+ *
+ * The mapping is deliberately trivial and lives here rather than in the pure helpers: it is the only
+ * place that touches Readium types, so everything else about the TOC (order, depth, which row is
+ * current) stays testable on the JVM.
+ */
+private fun Publication.epubTableOfContents(): EpubToc {
+    val links = mutableMapOf<Int, Link>()
+    var nextId = 0
+
+    fun nodes(level: List<Link>): List<EpubTocNode> = level.map { link ->
+        val id = nextId++
+        links[id] = link
+        val href = link.url().toString()
+        EpubTocNode(
+            id = id,
+            // A nav entry without a title is legal but unreadable. Falling back to the file name keeps
+            // the row identifiable and tappable instead of printing an empty line.
+            title = link.title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: href.substringAfterLast('/'),
+            href = href,
+            children = nodes(link.children),
+        )
+    }
+
+    return EpubToc(
+        entries = EpubTableOfContents.flatten(nodes(tableOfContents)),
+        links = links,
+    )
+}
+
+/**
+ * Jumps to [progression] (0..1 of the whole book), the S4 slider action.
+ *
+ * Primary path: `Publication.locateProgression` (the `LocatorService`, which walks the position list
+ * Readium computed when the book was opened). It returns a real text position, so the jump lands where
+ * the user pointed at instead of at the nearest chapter start — and, being a `Locator`, it can be fed
+ * straight into the navigator.
+ *
+ * Fallback (a publication without a positions service, where `locateProgression` returns null): the
+ * spine resource that starts at or before the requested point, chosen by [EpubProgress.readingOrderIndex].
+ * It is an approximation — resources have very different lengths — but it always lands inside the
+ * book, which is the property that matters when the exact position is unknowable.
+ */
+private suspend fun ReflowableWebRenditionController.jumpToProgression(
+    publication: Publication,
+    progression: Double,
+) {
+    val locator = publication.locateProgression(progression)
+    if (locator != null) {
+        goTo(ReflowableWebGoLocation(locator))
+        return
+    }
+
+    val readingOrder = publication.readingOrder
+    val index = EpubProgress.readingOrderIndex(progression, readingOrder.size)
+    readingOrder.getOrNull(index)?.let { link -> goTo(link.url()) }
 }
 
 /**

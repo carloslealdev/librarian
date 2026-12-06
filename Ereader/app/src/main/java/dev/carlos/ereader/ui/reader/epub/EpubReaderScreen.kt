@@ -10,21 +10,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +43,7 @@ import dev.carlos.ereader.R
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.ui.reader.ImmersiveReadingEffect
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /**
  * One "the user is reading *here* of this book" fact, reported upwards by the EPUB reader.
@@ -59,20 +65,26 @@ data class EpubReadingPositionUpdate(
 )
 
 /**
- * Reflowable EPUB reader (M4/T2): the screen the library opens for an `.epub` file.
+ * Reflowable EPUB reader (M4/T2, T4): the screen the library opens for an `.epub` file.
  *
- * Two specs meet here:
+ * Three specs meet here:
  * - **S1** — "EPUB (reflowable) rendering: paginated mode and scroll mode". The rendition itself is
  *   Readium's Compose navigator ([EpubReaderHost]); this screen adds the chrome action that switches
  *   between its two layouts.
+ * - **S4** — "Table of contents navigation + progress slider". The drawer and the bottom slider are
+ *   driven by [EpubNavigationState], which the host fills from the live navigator. Keeping that state
+ *   behind one holder is what keeps this file a plain Compose screen: it never touches the Readium
+ *   controller, and the mapping rules it does own (indentation, progression) live in
+ *   [EpubTableOfContents] and [EpubProgress], where they are unit tested on the JVM.
  * - **S7** — a file we cannot read says *why*. The messages live in `strings.xml` and are mapped by
  *   [EpubOpenFailure], one case per situation.
  *
  * WHAT is deliberately missing (other M4 tasks own it, so the seams stay visible):
- * - T4 adds the TOC and the progress slider; both hang off the same navigator controller, which
- *   [EpubReaderHost] keeps alive.
  * - T5 replaces the in-memory [EpubReadingMode] with persisted reading settings (S3) and will use
  *   the same `LaunchedEffect` that applies the mode today.
+ * - T6 adds search and bookmarks. Both are S4 neighbours (a bar or a sheet opened from the top bar),
+ *   which is why the chrome actions are [EpubReaderTopBar] parameters: a new action is one more
+ *   `IconButton`, not a redesign of this file.
  *
  * **S2 — exact resume** (T3): the position the user leaves on is persisted as a Readium locator (see
  * [EpubReadingPositionUpdate]) and handed back to the navigator when the book is opened again. The
@@ -102,89 +114,173 @@ fun EpubReaderScreen(
     // — and because the default (paginated) is the one a paper book implies.
     var mode by rememberSaveable { mutableStateOf(EpubReadingMode.PAGINATED) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            // Unlike the PDF reader, this bar does not hide on tap. The rendition already consumes
-            // taps itself (Readium routes them to a HyperlinkListener/InputListener we would have to
-            // intercept), so a tap-to-hide bar here would fight the engine for the same gesture.
-            // Immersive mode still reclaims the system bars, which is the real screen real estate.
-            TopAppBar(
-                title = {
-                    Text(
-                        text = book?.title ?: stringResource(R.string.reader_unknown_book),
-                        maxLines = 1,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
-                    }
-                },
-                actions = {
-                    // The icon and the label describe what the tap *does* (switch to the other
-                    // mode), not the current state: an action button that reads "scroll" while the
-                    // book is already scrolling is the classic way to make a toggle unusable.
-                    IconButton(onClick = { mode = mode.toggled() }) {
-                        Icon(
-                            imageVector = if (mode.isScroll) {
-                                Icons.Filled.SwapHoriz
-                            } else {
-                                Icons.Filled.SwapVert
-                            },
-                            contentDescription = stringResource(
-                                if (mode.isScroll) {
-                                    R.string.epub_reader_switch_to_paginated
-                                } else {
-                                    R.string.epub_reader_switch_to_scroll
-                                },
-                            ),
-                        )
-                    }
+    // S4: the host fills this with the publication's TOC and the live position; the drawer and the
+    // slider are readers of it. Remembered at screen level because it must survive the host
+    // recomposing when the mode toggles.
+    val navigationState = remember { EpubNavigationState() }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Swipe-to-open is disabled on purpose: in paginated mode a horizontal swipe turns the page,
+        // and a drawer claiming edge swipes would swallow page turns near the margin (R26 wants a
+        // reader whose gestures are predictable). While open, swiping to close still works.
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            EpubTableOfContentsDrawer(
+                state = navigationState,
+                onEntrySelected = { entry ->
+                    // S4: navigate first, then close — the close animation then runs over the page
+                    // the user asked for instead of over the one they were leaving.
+                    navigationState.goTo(entry)
+                    scope.launch { drawerState.close() }
                 },
             )
         },
-    ) { innerPadding ->
-        val contentModifier = Modifier
-            .padding(innerPadding)
-            .fillMaxSize()
-        val current = book
-        if (current == null || current.uri.isBlank()) {
-            // No file to read (the row vanished between the tap and the open, or the scan recorded a
-            // book without a URI): S7 wants that explained, not a crash and not an empty page.
-            EpubErrorState(failure = EpubOpenFailure.MISSING_URI, modifier = contentModifier)
-        } else {
-            // One timestamp for the whole session: a session that runs past midnight should not keep
-            // rewriting "last opened" on every position change.
-            val sessionEpochDay = remember(current.id) { LocalDate.now().toEpochDay() }
-            EpubReaderHost(
-                book = current,
-                mode = mode,
-                // S2/R13: the host hands us a locator when it is worth persisting (debounced while
-                // reading, flushed on exit). Deriving progress here keeps the reader free of Room and
-                // of the library's progress rules — and keeps both testable on the JVM.
-                onLocatorChanged = { locator ->
-                    onSaveReadingPosition(
-                        EpubReadingPositionUpdate(
-                            bookId = current.id,
-                            locator = EpubLocatorJson.encode(locator),
-                            progressPercent = EpubReadingPosition.progressPercent(
-                                totalProgression = locator.locations.totalProgression,
-                                // The snapshot's value is the last stored progress: a locator without a
-                                // total progression must not reset the library to 0%.
-                                fallback = current.progressPercent,
-                            ),
-                            lastOpenedEpochDay = sessionEpochDay,
-                        ),
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            topBar = {
+                // Unlike the PDF reader, this bar does not hide on tap. The rendition already
+                // consumes taps itself (Readium routes them to a HyperlinkListener/InputListener we
+                // would have to intercept), so a tap-to-hide bar here would fight the engine for the
+                // same gesture. Immersive mode still reclaims the system bars, which is the real
+                // screen real estate.
+                EpubReaderTopBar(
+                    title = book?.title ?: stringResource(R.string.reader_unknown_book),
+                    mode = mode,
+                    onBack = onBack,
+                    // S4: only a publication that is actually open has a TOC. Disabling the action
+                    // until then keeps the drawer from promising contents while the book is still
+                    // parsing — and keeps it from showing an empty sheet when the open failed (S7).
+                    tableOfContentsAvailable = navigationState.tableOfContentsLoaded,
+                    onOpenTableOfContents = { scope.launch { drawerState.open() } },
+                    onToggleMode = { mode = mode.toggled() },
+                )
+            },
+        ) { innerPadding ->
+            // The rendition and the slider share one Box so the slider floats over the last line of
+            // text instead of shrinking the reading area: a smaller area would re-flow the whole
+            // book, and the position the user is reading would move just because a control appeared.
+            Box(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize(),
+            ) {
+                val current = book
+                if (current == null || current.uri.isBlank()) {
+                    // No file to read (the row vanished between the tap and the open, or the scan
+                    // recorded a book without a URI): S7 wants that explained, not a crash and not an
+                    // empty page.
+                    EpubErrorState(
+                        failure = EpubOpenFailure.MISSING_URI,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                },
-                modifier = contentModifier,
-            )
+                } else {
+                    // One timestamp for the whole session: a session that runs past midnight should
+                    // not keep rewriting "last opened" on every position change.
+                    val sessionEpochDay = remember(current.id) { LocalDate.now().toEpochDay() }
+                    EpubReaderHost(
+                        book = current,
+                        mode = mode,
+                        navigationState = navigationState,
+                        // S2/R13: the host hands us a locator when it is worth persisting (debounced
+                        // while reading, flushed on exit). Deriving progress here keeps the reader
+                        // free of Room and of the library's progress rules — and keeps both testable
+                        // on the JVM.
+                        onLocatorChanged = { locator ->
+                            onSaveReadingPosition(
+                                EpubReadingPositionUpdate(
+                                    bookId = current.id,
+                                    locator = EpubLocatorJson.encode(locator),
+                                    progressPercent = EpubReadingPosition.progressPercent(
+                                        totalProgression = locator.locations.totalProgression,
+                                        // The snapshot's value is the last stored progress: a
+                                        // locator without a total progression must not reset the
+                                        // library to 0%.
+                                        fallback = current.progressPercent,
+                                    ),
+                                    lastOpenedEpochDay = sessionEpochDay,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    // S4: the progress slider appears only once the navigator reports a position — a
+                    // thumb at 0% while the book is still parsing would be a guess, not a position.
+                    EpubProgress.sliderValue(navigationState.totalProgression)?.let { progression ->
+                        EpubProgressSlider(
+                            progression = progression,
+                            onSeek = { value ->
+                                navigationState.seekTo(EpubProgress.progression(value))
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+/**
+ * The reading chrome of the EPUB reader: back, the table of contents and the reading-mode toggle.
+ *
+ * Extracted from [EpubReaderScreen] so the drawer and the rendition cannot push it deeper into the
+ * layout, and so T5 (settings) and T6 (search, bookmarks) grow a list of actions in one obvious
+ * place. The actions describe what a tap *does* ("switch to scroll mode"), never the current state:
+ * an action button that reads "scroll" while the book is already scrolling is the classic way to make
+ * a toggle unusable.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpubReaderTopBar(
+    title: String,
+    mode: EpubReadingMode,
+    onBack: () -> Unit,
+    tableOfContentsAvailable: Boolean,
+    onOpenTableOfContents: () -> Unit,
+    onToggleMode: () -> Unit,
+) {
+    TopAppBar(
+        title = { Text(text = title, maxLines = 1) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                )
+            }
+        },
+        actions = {
+            // S4: the table of contents, first in the row because it is the action a reader reaches
+            // for most often. Disabled while the publication is not open (see the caller).
+            IconButton(onClick = onOpenTableOfContents, enabled = tableOfContentsAvailable) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.List,
+                    contentDescription = stringResource(R.string.epub_reader_toc),
+                )
+            }
+            IconButton(onClick = onToggleMode) {
+                Icon(
+                    imageVector = if (mode.isScroll) {
+                        Icons.Filled.SwapHoriz
+                    } else {
+                        Icons.Filled.SwapVert
+                    },
+                    contentDescription = stringResource(
+                        if (mode.isScroll) {
+                            R.string.epub_reader_switch_to_paginated
+                        } else {
+                            R.string.epub_reader_switch_to_scroll
+                        },
+                    ),
+                )
+            }
+        },
+    )
 }
 
 /**
