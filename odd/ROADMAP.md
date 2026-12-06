@@ -4,7 +4,7 @@ Session-close snapshot (2026-12-06), for resuming work in future sessions withou
 continuity. Source of truth for scope: docs/PRD.md (v1.0, closed for development).
 Update this file as milestones complete.
 
-## ✅ Done (M0–M4)
+## ✅ Done (M0–M5)
 
 - **M0** — Setup: JDK, Android Studio, SDK, SVM/WHPX, Pixel 7 AVD, Hello Android
 - **M1** — Library UI: Navigation Compose, grid/list, mock data, state tests (branch `feature/m1-library-ui`)
@@ -15,15 +15,20 @@ Update this file as milestones complete.
 - **M4** — EPUB reader: Readium 3.4.0 (Kotlin 2.4.20 / KSP 2.3.15 / desugaring), paginated+scroll,
   Locator resume (Room v3), TOC drawer, slider, settings panel (S3), in-book search (S5),
   bookmarks (Room v4). Unit-mapping bug fixed (640606c). 224/224 tests (branch `feature/m4-epub-reader`)
-
-## ⬜ M5 — Anti-spoiler filter (signature feature)
-
-- R21: opaque/gradient overlay anchored to the bottom, covering the last lines while reading
-- R22: drag from the bottom edge to raise/lower the filter smoothly
-- R23: works over both EPUB and PDF readers; height persisted per book
-- R24 (Should): configurable opacity, gradient softness, quick presets
+- **M5** — Anti-spoiler filter (R21–R24): bottom gradient mask (pure, JVM-tested geometry), edge-drag
+  pill with gesture arbitration (the only hit-testable node; lifts 84dp to clear the slider card),
+  height persisted per book (Room v5 + MIGRATION_4_5, independently verified PASS), global
+  opacity/softness/presets (DataStore) with a sheet on pill tap. 255/255 tests, device smoke passed
+  by the user on the Pixel 7 (branch `feature/m5-anti-spoiler`)
 
 ## ⬜ M6 — Polish + tech debt
+
+Decided at the M5 close:
+- EPUB reader chrome: tap-to-toggle like the PDF reader (R17 interpretation — today the EPUB top
+  bar never hides because Readium's WebView consumes taps; the user chose to mirror the PDF toggle)
+- Evaluate: replace the EPUB progress slider with a compact page-position pill like PDF's (e.g.
+  2/20). Caveat: reflowable text has no fixed pages — use Readium logical positions (stable across
+  settings) or a percentage. The PDF keeps its slider until its own TOC (R15) exists.
 
 Gaps found during reviews:
 - Bookmarks UI for the PDF reader (today EPUB-only)
