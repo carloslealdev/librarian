@@ -83,4 +83,16 @@
     <string name="epub_reader_settings_value_multiplier">%1$.1f×</string>
     <string name="epub_reader_settings_value_dp">%1$.0f dp</string>
     <string name="epub_reader_settings_value_percent">%1$d%%</string>
+    <!-- Anti-spoiler style sheet (M5/T4, S4/R24 "configurable opacity, gradient softness and quick
+         presets"). The overlay is mounted in both readers, so these keys carry the feature's own
+         prefix instead of an epub_/pdf_ one. The percent label is a format so a translated build can
+         reorder number and unit. -->
+    <string name="anti_spoiler_title">Anti-spoiler filter</string>
+    <string name="anti_spoiler_presets">Presets</string>
+    <string name="anti_spoiler_opacity">Opacity</string>
+    <string name="anti_spoiler_softness">Gradient softness</string>
+    <string name="anti_spoiler_preset_light">Light</string>
+    <string name="anti_spoiler_preset_balanced">Balanced</string>
+    <string name="anti_spoiler_preset_full">Full</string>
+    <string name="anti_spoiler_value_percent">%1$d%%</string>
 </resources>

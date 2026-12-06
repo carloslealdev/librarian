@@ -19,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.carlos.ereader.R
 import kotlin.math.roundToInt
 
 /**
@@ -63,7 +65,7 @@ internal fun AntiSpoilerStyleSheet(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(
-                text = AntiSpoilerStyleLabels.TITLE,
+                text = stringResource(R.string.anti_spoiler_title),
                 style = MaterialTheme.typography.titleLarge,
             )
 
@@ -72,7 +74,7 @@ internal fun AntiSpoilerStyleSheet(
             // dragged away from every preset simply leaves all three unselected.
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = AntiSpoilerStyleLabels.PRESETS,
+                    text = stringResource(R.string.anti_spoiler_presets),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,7 +91,7 @@ internal fun AntiSpoilerStyleSheet(
             // S4 "opacity": how much the mask hides at its bottom edge. 0 makes the filter invisible
             // (the user can effectively switch it off without leaving the sheet).
             StyleSlider(
-                title = AntiSpoilerStyleLabels.OPACITY,
+                title = stringResource(R.string.anti_spoiler_opacity),
                 value = style.opacity,
                 onCommit = { opacity -> onStyleChange(style.copy(opacity = opacity)) },
             )
@@ -97,7 +99,7 @@ internal fun AntiSpoilerStyleSheet(
             // S4 "gradient softness": the slice of the mask used by the fade. 0 is a hard edge,
             // 1 fades from the very top of the mask — the strongest gradient.
             StyleSlider(
-                title = AntiSpoilerStyleLabels.SOFTNESS,
+                title = stringResource(R.string.anti_spoiler_softness),
                 value = style.softness,
                 onCommit = { softness -> onStyleChange(style.copy(softness = softness)) },
             )
@@ -134,7 +136,10 @@ private fun StyleSlider(
             Text(
                 // While dragging, print where the finger is, not what is still stored: the label is
                 // the only feedback the user has until they release.
-                text = AntiSpoilerStyleLabels.percent(dragged ?: value),
+                text = stringResource(
+                    R.string.anti_spoiler_value_percent,
+                    percentOf(dragged ?: value),
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -152,29 +157,19 @@ private fun StyleSlider(
 }
 
 /** The user-visible name of a preset (S4): the enum name is the model, this is the label. */
-private fun AntiSpoilerPreset.label(): String = when (this) {
-    AntiSpoilerPreset.LIGHT -> AntiSpoilerStyleLabels.PRESET_LIGHT
-    AntiSpoilerPreset.BALANCED -> AntiSpoilerStyleLabels.PRESET_BALANCED
-    AntiSpoilerPreset.FULL -> AntiSpoilerStyleLabels.PRESET_FULL
-}
+@Composable
+private fun AntiSpoilerPreset.label(): String = stringResource(
+    when (this) {
+        AntiSpoilerPreset.LIGHT -> R.string.anti_spoiler_preset_light
+        AntiSpoilerPreset.BALANCED -> R.string.anti_spoiler_preset_balanced
+        AntiSpoilerPreset.FULL -> R.string.anti_spoiler_preset_full
+    },
+)
 
 /**
- * The sheet's texts.
+ * The 0..100 a slider prints for a 0..1 value.
  *
- * WHY literals and not `stringResource`: every other label in this app lives in
- * `res/values/strings.xml`, and these should too — but that file is outside M5/T4's edit surface, so
- * this unit keeps them here in one place. Moving them is a mechanical change of the five constants
- * below (plus [percent]) to `stringResource` calls; recorded as a follow-up rather than silently
- * reaching into a file the unit does not own.
+ * WHY this survives as code and is not a string resource: the clamp and the rounding are arithmetic,
+ * not language — only the "%" around it is text (see `R.string.anti_spoiler_value_percent`).
  */
-private object AntiSpoilerStyleLabels {
-    const val TITLE = "Anti-spoiler filter"
-    const val PRESETS = "Presets"
-    const val OPACITY = "Opacity"
-    const val SOFTNESS = "Gradient softness"
-    const val PRESET_LIGHT = "Light"
-    const val PRESET_BALANCED = "Balanced"
-    const val PRESET_FULL = "Full"
-
-    fun percent(value: Float): String = "${(value.coerceIn(0f, 1f) * 100).roundToInt()}%"
-}
+private fun percentOf(value: Float): Int = (value.coerceIn(0f, 1f) * 100).roundToInt()
