@@ -44,6 +44,11 @@ data class Book(
      * read it (it needs Readium's types), so the model carries it verbatim.
      */
     val locator: String? = null,
+    /**
+     * Height of the anti-spoiler mask for this book as a fraction of the viewport, 0..1 (M5/T3,
+     * S3/R23), or null when the user never adjusted it — the reader then uses the default mask.
+     */
+    val spoilerHeightFraction: Float? = null,
     /** Epoch day of the last reading session, used to pick "Continue reading". */
     val lastOpenedEpochDay: Long? = null,
     /** False when the file was detected as broken/unsupported (PRD R6). */

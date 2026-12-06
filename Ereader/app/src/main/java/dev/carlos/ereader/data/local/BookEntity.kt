@@ -47,6 +47,16 @@ data class BookEntity(
      * blob belongs to Readium — its shape is a library detail we do not want to mirror in SQL.
      */
     val locator: String? = null,
+    /**
+     * Height of the anti-spoiler mask for this book, as a fraction of the viewport 0..1 (M5/T3,
+     * S3, PRD R23 "height persisted per book").
+     *
+     * Nullable on purpose (same reasoning as `locator`): null means "never adjusted" and the reader
+     * falls back to the product default, which is a different state from "explicitly set to a very
+     * small mask". Per book because the right height depends on the book's layout — a dense
+     * textbook hides more lines than a poetry collection.
+     */
+    val spoilerHeightFraction: Float? = null,
     /** False for DRM-protected files: shown as unsupported (OQ5). */
     val supported: Boolean = true,
     val addedAtEpochDay: Long,

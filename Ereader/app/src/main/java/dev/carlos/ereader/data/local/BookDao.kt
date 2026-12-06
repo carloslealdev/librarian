@@ -67,6 +67,17 @@ abstract class BookDao {
         lastOpenedEpochDay: Long,
     )
 
+    /**
+     * Persists the anti-spoiler mask height of one book (M5/T3, S3, PRD R23).
+     *
+     * A sibling of the position updates rather than part of them: the height is independent state
+     * (it does not move with the reading position), it changes only when the user drags the mask,
+     * and a position save must never write it — null stays "never adjusted" until the user actually
+     * adjusts.
+     */
+    @Query("UPDATE books SET spoilerHeightFraction = :heightFraction WHERE id = :bookId")
+    abstract suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float)
+
     @Query("DELETE FROM books WHERE id NOT IN (:keepIds)")
     abstract suspend fun deleteMissing(keepIds: List<String>)
 

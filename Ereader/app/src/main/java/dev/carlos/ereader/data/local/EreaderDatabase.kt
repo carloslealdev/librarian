@@ -6,9 +6,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Version 4 schema: the library (`books`, carrying both reading positions — the PDF resume page from
- * M3 and the EPUB resume `Locator` blob from M4/T3, both S2) and the EPUB bookmarks (`bookmarks`,
- * M4/T6, S6).
+ * Version 5 schema: the library (`books`, carrying both reading positions — the PDF resume page from
+ * M3 and the EPUB resume `Locator` blob from M4/T3, both S2 — and the per-book anti-spoiler mask
+ * height from M5/T3, S3) and the EPUB bookmarks (`bookmarks`, M4/T6, S6).
  *
  * WHY bookmarks are a second table and not columns on `books`: one book has many bookmarks, and the
  * `books` row is the one [BookDao.replaceAll] rewrites on every rescan. A list of bookmarks in a
@@ -18,9 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *
  * Schema exports land in app/schemas/ (kept in git) so future migrations can be reviewed
  * against the exact previous shape:
- * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `4.json`.
+ * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `5.json`.
  */
-@Database(entities = [BookEntity::class, BookmarkEntity::class], version = 4, exportSchema = true)
+@Database(entities = [BookEntity::class, BookmarkEntity::class], version = 5, exportSchema = true)
 abstract class EreaderDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 
@@ -89,5 +89,23 @@ val MIGRATION_3_4: Migration = object : Migration(3, 4) {
                 "`bookId` TEXT NOT NULL, `locator` TEXT NOT NULL, `label` TEXT NOT NULL, " +
                 "`createdAtEpochDay` INTEGER NOT NULL)",
         )
+    }
+}
+
+/**
+ * v4 -> v5 (M5/T3, S3): add the per-book anti-spoiler mask height.
+ *
+ * Why additive and nullable, the same reasoning as `locator` (v2 -> v3): a library already exists on
+ * users' devices, `ADD COLUMN` copies no rows, so there is no window where a crash could leave the
+ * table half-rewritten. NULL is the honest value for "this book's mask was never adjusted" — the
+ * reader falls back to the product default. A `DEFAULT 0.25` would fabricate a choice the user never
+ * made and make "never adjusted" unreadable forever.
+ *
+ * Why REAL and a viewport fraction instead of pixels: pixels depend on the screen, and the height the
+ * user chose is a proportion of the page they were reading — it must survive a device change.
+ */
+val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN spoilerHeightFraction REAL")
     }
 }

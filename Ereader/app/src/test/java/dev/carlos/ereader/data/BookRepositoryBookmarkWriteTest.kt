@@ -143,4 +143,6 @@ private class NoBooks : BookDao() {
     override suspend fun deleteMissing(keepIds: List<String>) = Unit
 
     override suspend fun clearAll() = Unit
+
+    override suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float) = Unit
 }

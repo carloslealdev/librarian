@@ -96,6 +96,48 @@ class MigrationContractTest {
     }
 
     @Test
+    fun `migration covers exactly version 4 to 5`() {
+        assertEquals(4, MIGRATION_4_5.startVersion)
+        assertEquals(5, MIGRATION_4_5.endVersion)
+    }
+
+    @Test
+    fun `migration only adds the spoilerHeightFraction column`() {
+        // M5/T3, S3: the anti-spoiler height is per book, so it is a column on the book row. Nullable
+        // and without DEFAULT (same reasoning as `locator` above): "never adjusted" is a real state
+        // distinct from "set to 0", and a nullable ADD COLUMN leaves every existing row untouched.
+        assertEquals(
+            listOf("ALTER TABLE books ADD COLUMN spoilerHeightFraction REAL"),
+            recordedSql { MIGRATION_4_5.migrate(it) },
+        )
+    }
+
+    @Test
+    fun `exported schema v5 carries the spoilerHeightFraction column`() {
+        val text = exportedSchema(version = 5)
+
+        assertTrue("books table lost from export", text.contains("\"tableName\": \"books\""))
+        assertTrue(
+            "spoilerHeightFraction column missing from the v5 export",
+            text.contains("\"columnName\": \"spoilerHeightFraction\""),
+        )
+    }
+
+    @Test
+    fun `historical exports never gain the spoilerHeightFraction column`() {
+        // Versions 1-4 shipped without the anti-spoiler height. If one of those files ever contains
+        // the column, the exports were regenerated rather than extended — and the migrations written
+        // against them describe a database that no user has.
+        (1..4).forEach { version ->
+            val text = exportedSchema(version)
+            assertTrue(
+                "schema v$version was rewritten with the spoilerHeightFraction column",
+                !text.contains("spoilerHeightFraction"),
+            )
+        }
+    }
+
+    @Test
     fun `historical exports never gain the bookmarks table`() {
         // Versions 1-3 shipped without bookmarks. If one of those files ever contains the new table,
         // the exports have been regenerated rather than extended — and every migration written

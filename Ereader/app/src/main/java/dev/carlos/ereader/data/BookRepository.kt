@@ -95,23 +95,31 @@ class BookRepository internal constructor(
      */
     private sealed interface PositionWrite {
         val bookId: String
-        val progressPercent: Int
-        val lastOpenedEpochDay: Long
 
         /** A PDF page (M3): the resume measure is the page index. */
         data class Page(
             override val bookId: String,
             val lastPage: Int,
-            override val progressPercent: Int,
-            override val lastOpenedEpochDay: Long,
+            val progressPercent: Int,
+            val lastOpenedEpochDay: Long,
         ) : PositionWrite
 
         /** An EPUB position (M4/T3): the resume measure is the serialized Readium Locator. */
         data class Locator(
             override val bookId: String,
             val locatorJson: String,
-            override val progressPercent: Int,
-            override val lastOpenedEpochDay: Long,
+            val progressPercent: Int,
+            val lastOpenedEpochDay: Long,
+        ) : PositionWrite
+
+        /**
+         * The anti-spoiler mask height (M5/T3, S3): independent user state, already clamped 0..1.
+         * It rides this queue for the same reason the positions do: one DB writer, ordered writes,
+         * one failure sink.
+         */
+        data class SpoilerHeight(
+            override val bookId: String,
+            val heightFraction: Float,
         ) : PositionWrite
     }
 
@@ -139,6 +147,11 @@ class BookRepository internal constructor(
                             locator = write.locatorJson,
                             progressPercent = write.progressPercent,
                             lastOpenedEpochDay = write.lastOpenedEpochDay,
+                        )
+
+                        is PositionWrite.SpoilerHeight -> bookDao.updateSpoilerHeight(
+                            bookId = write.bookId,
+                            heightFraction = write.heightFraction,
                         )
                     }
                 } catch (cancellation: CancellationException) {
@@ -252,6 +265,25 @@ class BookRepository internal constructor(
     }
 
     /**
+     * Queues the anti-spoiler mask height of a book (M5/T3, S3, PRD R23).
+     *
+     * Same contract as [saveReadingPosition] — non-suspending, ordered through the single queue,
+     * best effort — because it is called from Compose while a drag is ending and from the flush on
+     * dispose, where a suspending call could not be awaited anyway.
+     *
+     * [heightFraction] is a viewport fraction documented as 0..1 and clamped here, the last place
+     * before the column.
+     */
+    fun saveSpoilerHeight(bookId: String, heightFraction: Float) {
+        positionWrites.trySend(
+            PositionWrite.SpoilerHeight(
+                bookId = bookId,
+                heightFraction = heightFraction.coerceIn(0f, 1f),
+            ),
+        )
+    }
+
+    /**
      * The book's bookmarks, newest first **not** applied here: the sheet asks
      * `EpubBookmarks.newestFirst` for the order, because the order is a display rule (see
      * [BookmarkDao]).
@@ -358,6 +390,7 @@ internal fun BookEntity.toUiModel(): Book = Book(
     // at the beginning even though the column held the right position.
     locator = locator,
     lastOpenedEpochDay = lastOpenedEpochDay,
+    spoilerHeightFraction = spoilerHeightFraction,
     supported = supported,
     coverPath = coverPath,
 )

@@ -10,7 +10,8 @@ package dev.carlos.ereader.data.local
  * The split of ownership is the whole contract:
  * - file facts (title, author, language, URI, size, cover path, format) come from the scan,
  *   because the file on disk is the source of truth and the user may have renamed or replaced it;
- * - reading state (`progressPercent`, `lastOpenedEpochDay`, `lastPage`, `locator`) and
+ * - reading state (`progressPercent`, `lastOpenedEpochDay`, `lastPage`, `locator`,
+ *   `spoilerHeightFraction`) and
  *   `addedAtEpochDay` come from the existing row, because they describe the user's history, which no
  *   scan can know;
  * - `supported` comes from the scan, because it reports the current file's readability (OQ5).
@@ -31,6 +32,9 @@ internal fun mergeReadingState(scanned: BookEntity, existing: BookEntity?): Book
         // place in the book. A rescan that dropped it would silently undo "reopen = resume exactly"
         // for every EPUB in the library, and the user would only notice days later.
         locator = existing.locator,
+        // The anti-spoiler height is user state too (M5/T3, S3): the mask height the user set by
+        // dragging, which no scan can know. Dropping it would reset every mask on every rescan.
+        spoilerHeightFraction = existing.spoilerHeightFraction,
         addedAtEpochDay = existing.addedAtEpochDay,
     )
 }

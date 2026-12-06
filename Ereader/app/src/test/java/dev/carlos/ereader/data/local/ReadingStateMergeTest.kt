@@ -53,6 +53,21 @@ class ReadingStateMergeTest {
     }
 
     @Test
+    fun `existing book keeps its anti-spoiler height`() {
+        // M5/T3, S3: the mask height is per-book user state, exactly like the resume position. A
+        // rescan must not reset it, or every rescan would snap the filter back to the default and
+        // the "persisted per book" promise would hold only between rescans.
+        val scanned = scannedEntity(id = "known-book", addedAtEpochDay = 20_500L)
+        val existing = scannedEntity(id = "known-book", addedAtEpochDay = 19_000L).copy(
+            spoilerHeightFraction = 0.4f,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        assertEquals(0.4f, merged.spoilerHeightFraction!!, 1e-4f)
+    }
+
+    @Test
     fun `existing book takes its metadata from the scan`() {
         val scanned = BookEntity(
             id = "known-book",

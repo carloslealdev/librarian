@@ -343,6 +343,8 @@ private class RecordingDao : BookDao() {
 
     override suspend fun clearAll() = Unit
 
+    override suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float) = Unit
+
     override suspend fun updateReadingPosition(
         bookId: String,
         lastPage: Int,

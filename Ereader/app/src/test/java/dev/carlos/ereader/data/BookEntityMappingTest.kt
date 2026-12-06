@@ -64,6 +64,16 @@ class BookEntityMappingTest {
     }
 
     @Test
+    fun `the anti-spoiler height reaches the reader`() {
+        // M5/T3, S3: the reader restores the mask from this value, and null must survive as null so
+        // "never adjusted" (use the default) stays distinguishable from "explicitly set to zero".
+        val stored = entity().copy(spoilerHeightFraction = 0.4f).toUiModel()
+
+        assertEquals(0.4f, stored.spoilerHeightFraction!!, 1e-4f)
+        assertEquals(null, entity().toUiModel().spoilerHeightFraction)
+    }
+
+    @Test
     fun `the rest of the reading state is mapped alongside the resume page`() {
         val book = entity(lastPage = 42, progressPercent = 35, lastOpenedEpochDay = 20_612_05L).toUiModel()
 
