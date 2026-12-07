@@ -14,6 +14,17 @@
     <string name="choose_folder_explanation">Choose the folder that contains your EPUB and PDF files. Everything stays on this device.</string>
     <string name="pdf_reader_unreadable">This PDF could not be opened. The file may be damaged, or access to its folder was revoked.</string>
     <string name="pdf_reader_page_slider">Page slider</string>
+    <!-- PDF bookmarks (M6/T3, S3 "Bookmarks UI for the PDF reader", PRD R16/R25). Same feature as the
+         EPUB keys above, one format apart: a row is a page ("Page 7") instead of a chapter, and the
+         label is built from the page at render time so the table never stores a translated string.
+         "Add" and "Remove" are the same button in two states, so the description follows the icon. -->
+    <string name="pdf_reader_bookmark_add">Bookmark this page</string>
+    <string name="pdf_reader_bookmark_remove">Remove bookmark</string>
+    <string name="pdf_reader_bookmarks">Bookmarks</string>
+    <string name="pdf_reader_bookmarks_title">Bookmarks</string>
+    <string name="pdf_reader_bookmarks_empty">No bookmarks yet. Use the bookmark button to save your place.</string>
+    <string name="pdf_reader_bookmark_delete">Delete bookmark</string>
+    <string name="pdf_reader_bookmark_label">Page %1$d</string>
     <!-- EPUB reader (M4/T2, S1 modes + S7 unsupported/DRM UX). One string per failure mode on
          purpose: "protected by DRM", "not an EPUB" and "the file is gone" need different actions
          from the user, so they must never share a generic "could not be opened" message. -->

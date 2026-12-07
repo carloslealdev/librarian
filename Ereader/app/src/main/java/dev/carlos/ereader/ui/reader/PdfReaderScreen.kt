@@ -24,7 +24,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,17 +66,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.R
+import dev.carlos.ereader.data.BookRepository
+import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
+import dev.carlos.ereader.ui.reader.pdf.PdfBookmarkState
+import dev.carlos.ereader.ui.reader.pdf.PdfBookmarks
+import dev.carlos.ereader.ui.reader.pdf.PdfBookmarksSheet
 import dev.carlos.ereader.ui.reader.pdf.PdfPageCache
 import dev.carlos.ereader.ui.reader.pdf.PdfPageLayout
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRange
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRenderer
 import dev.carlos.ereader.ui.reader.pdf.PdfReadingPosition
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
+import dev.carlos.ereader.ui.reader.pdf.toPdfBookmarkEntries
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
 import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -108,6 +120,10 @@ data class ReadingPositionUpdate(
  * Reading position (T4) is the other way around: the pure rules of *where the user is* live in
  * [PdfReadingPosition] (resume page, progress percent, slider position) and are unit tested, while
  * this file only decides when to read and write them.
+ *
+ * Bookmarks (M6/T3, S3) follow the EPUB reader's model: the rules live in the pure [PdfBookmarks] (a page
+ * written into the shared `bookmarks` table's `locator` column, so no Room migration), the pager exposes
+ * its page through [PdfBookmarkState], and this file owns the two actions and the sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,6 +143,29 @@ fun PdfReaderScreen(
     // the whole screen, and the controls are one tap away instead of pinned over the text. The state
     // is saveable so a rotation does not pop the chrome back over a full-screen page.
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
+
+    // M6/T3 (S3): the bookmark seam of the pager and the state of its sheet. Remembered at screen level
+    // because both must survive a recomposition of the document (and a rotation with the sheet open
+    // should not drop it), while the pager only installs its jump handler while it is alive.
+    val bookmarkState = remember { PdfBookmarkState() }
+    var bookmarksSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // The bookmark list is data, not state: it comes from Room through the repository, so the screen
+    // resolves the graph the same way the EPUB reader does.
+    val repository = rememberBookRepository()
+
+    // M6/T3 (S3): this book's bookmarks. A null id means the row vanished between the tap and the open
+    // (a rescan while the library was showing it): there is nothing to observe, and observing "" would
+    // be a query for bookmarks of a book that does not exist.
+    val bookId = book?.id
+    val bookmarkRows: List<BookmarkEntity> by remember(bookId, repository) {
+        if (bookId == null) flowOf(emptyList()) else repository.observeBookmarks(bookId)
+    }.collectAsState(initial = emptyList())
+    // Decoded once per change of the stored rows. The PDF codec is plain string handling (see
+    // PdfBookmarks), so unlike the EPUB mapping this needs nothing from `org.json`.
+    val bookmarkEntries = remember(bookmarkRows) { bookmarkRows.toPdfBookmarkEntries() }
+    // The toggle's state: the bookmark that already covers the page the user is looking at, if any.
+    // Recomputes on every page change because `currentPage` is observed state.
+    val bookmarkHereId = PdfBookmarks.findAt(bookmarkEntries, bookmarkState.currentPage)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -149,6 +188,67 @@ fun PdfReaderScreen(
                             )
                         }
                     },
+                    // M6/T3 (S3): exactly the EPUB reader's pair of bookmark actions, in the same order.
+                    actions = {
+                        // One button with two meanings (add / remove), so the icon *and* the
+                        // description follow `bookmarked`: a filled bookmark that would add one is the
+                        // single most confusing state this bar can be in. Disabled until the pager
+                        // reports a page — a bookmark for a page nobody has seen would be a guess.
+                        IconButton(
+                            onClick = {
+                                val current = book
+                                val existing = bookmarkHereId
+                                when {
+                                    // A second tap on an already-bookmarked page removes that bookmark:
+                                    // one button, one meaning ("this page is / is not bookmarked"),
+                                    // never a duplicate row for the same page.
+                                    existing != null -> repository.deleteBookmark(existing)
+
+                                    // PDF pages are exact, so there is nothing to capture beyond the
+                                    // page itself: the label is rendered live (see the sheet), which is
+                                    // why the column stores an empty string.
+                                    current != null -> bookmarkState.currentPage?.let { page ->
+                                        repository.saveBookmark(
+                                            bookId = current.id,
+                                            locator = PdfBookmarks.encode(page),
+                                            label = "",
+                                            // Today, not the day reading started: the list is ordered by
+                                            // when the bookmark was made, and a session can run past
+                                            // midnight.
+                                            createdAtEpochDay = LocalDate.now().toEpochDay(),
+                                        )
+                                    }
+                                }
+                            },
+                            enabled = bookmarkState.currentPage != null,
+                        ) {
+                            val bookmarked = bookmarkHereId != null
+                            Icon(
+                                imageVector = if (bookmarked) {
+                                    Icons.Filled.Bookmark
+                                } else {
+                                    Icons.Outlined.BookmarkBorder
+                                },
+                                contentDescription = stringResource(
+                                    if (bookmarked) {
+                                        R.string.pdf_reader_bookmark_remove
+                                    } else {
+                                        R.string.pdf_reader_bookmark_add
+                                    },
+                                ),
+                            )
+                        }
+                        // The list of this book's bookmarks (a sheet, see PdfBookmarksSheet). The plural
+                        // ribbon glyph, so it is not mistaken for the toggle right next to it. Enabled
+                        // before a page is known: reading (and deleting from) the list is data, and a
+                        // tap on a row only needs the pager that is being created.
+                        IconButton(onClick = { bookmarksSheetOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Bookmarks,
+                                contentDescription = stringResource(R.string.pdf_reader_bookmarks),
+                            )
+                        }
+                    },
                 )
             }
         },
@@ -165,11 +265,46 @@ fun PdfReaderScreen(
             PdfDocument(
                 book = current,
                 chromeVisible = chromeVisible,
+                bookmarkState = bookmarkState,
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onSaveReadingPosition = onSaveReadingPosition,
                 modifier = contentModifier,
             )
         }
+    }
+
+    // M6/T3 (S3): the bookmark list, drawn over the whole screen (a sheet inside the content area would
+    // be clipped by the reading surface) and only composed while it is open. Deleting goes through the
+    // repository, so the Room Flow re-emits and both the list and the toggle icon follow without a
+    // manual reload.
+    if (bookmarksSheetOpen) {
+        PdfBookmarksSheet(
+            bookmarks = bookmarkEntries,
+            onBookmarkSelected = { entry ->
+                // Navigate first, then close: the sheet then slides away over the page the user asked
+                // for instead of over the one they were leaving.
+                bookmarkState.goToPage(entry.page)
+                bookmarksSheetOpen = false
+            },
+            onDeleteBookmark = { id -> repository.deleteBookmark(id) },
+            onDismissRequest = { bookmarksSheetOpen = false },
+        )
+    }
+}
+
+/**
+ * The app's single [BookRepository], resolved from the process-wide graph.
+ *
+ * Same lookup as the EPUB reader's ([dev.carlos.ereader.ui.reader.epub.EpubReaderScreen]): the reader
+ * resolves the container rather than growing a second persistence callback, so the navigation
+ * destination keeps passing only the book and the back action — and both readers end up with the same
+ * repository (the same write scope), never two.
+ */
+@Composable
+private fun rememberBookRepository(): BookRepository {
+    val context = LocalContext.current
+    return remember(context.applicationContext) {
+        (context.applicationContext as EreaderApplication).appContainer.bookRepository
     }
 }
 
@@ -190,6 +325,7 @@ private sealed interface PdfDocumentState {
 private fun PdfDocument(
     book: Book,
     chromeVisible: Boolean,
+    bookmarkState: PdfBookmarkState,
     onToggleChrome: () -> Unit,
     onSaveReadingPosition: (ReadingPositionUpdate) -> Unit,
     modifier: Modifier = Modifier,
@@ -230,6 +366,7 @@ private fun PdfDocument(
             renderer = renderer,
             cache = cache,
             chromeVisible = chromeVisible,
+            bookmarkState = bookmarkState,
             onToggleChrome = onToggleChrome,
             onSaveReadingPosition = onSaveReadingPosition,
             modifier = modifier,
@@ -259,6 +396,7 @@ private fun PdfPager(
     renderer: PdfPageRenderer,
     cache: PdfPageCache<Int, Bitmap>,
     chromeVisible: Boolean,
+    bookmarkState: PdfBookmarkState,
     onToggleChrome: () -> Unit,
     onSaveReadingPosition: (ReadingPositionUpdate) -> Unit,
     modifier: Modifier = Modifier,
@@ -319,6 +457,23 @@ private fun PdfPager(
     // it hands the write to a repository-owned scope that outlives this composition.
     DisposableEffect(pagerState) {
         onDispose { currentSavePage.value(pagerState.currentPage) }
+    }
+
+    // M6/T3 (S3): the bookmark seam. One handler, installed while this pager is alive, so a tapped
+    // bookmark row scrolls the same pager the slider drives. A jump, not an animated scroll: the user
+    // asked for a page, so sliding through the pages in between would rasterize every one of them for
+    // nothing (the same rule as the slider). Cleared on dispose, so a tap on a row of a closing document
+    // reaches nothing.
+    DisposableEffect(bookmarkState, pagerState) {
+        bookmarkState.jumpToPage = { page -> scope.launch { pagerState.scrollToPage(page) } }
+        onDispose { bookmarkState.clearHandlers() }
+    }
+
+    // The bookmark toggle and the sheet's "is this page bookmarked" answer read this page. Deliberately
+    // *not* folded into the debounced write above: an icon describing the page the user left half a
+    // second ago is a wrong answer, while the position write can afford to wait.
+    LaunchedEffect(pagerState.currentPage, pageCount) {
+        bookmarkState.updatePage(pagerState.currentPage, pageCount)
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
