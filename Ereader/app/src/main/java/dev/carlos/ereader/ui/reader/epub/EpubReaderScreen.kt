@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.R
@@ -509,6 +510,19 @@ private fun EpubChapterPositionPill(
  * WHY every action is a parameter and none is looked up here: the bar owns no state. It renders what
  * the screen computed (a mode, an availability flag, whether this page is bookmarked) and reports taps,
  * which is what keeps it previewable and keeps Readium and Room out of the drawing code.
+ *
+ * **S6 (M6/T6) — the title truncates, the controls do not shrink.** Back plus six actions is 7 × 48dp of
+ * touch target, and Material3's `TopAppBar` measure policy hands the title only what those controls
+ * leave over (`barWidth - navigationIcon - actions`, then the title's own 4dp horizontal inset). That
+ * leftover is what has to shrink on a narrow phone, so the title is deliberately *bounded by the bar*
+ * and never claims width of its own: no `weight(...)`, no `fillMaxWidth()`, no third row. The one thing
+ * the slot has to state is how it gives up that space — `maxLines = 1` with
+ * [TextOverflow.Ellipsis], because `Text`'s default (`Clip`) is what cut the title mid-glyph. The
+ * result on a 412dp phone (Pixel 7) is ~60dp of title, i.e. "Les M…"; the actions keep their exact
+ * slots, so nothing becomes unreachable. Below ~364dp of window the leftover is too small to hold an
+ * ellipsis at all and the title all but disappears — the controls still fit down to 344dp (7 × 48dp +
+ * the bar's own 8dp), and buying the title more room there means removing or regrouping an action,
+ * which is a UX decision and not a layout fix.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -528,7 +542,14 @@ private fun EpubReaderTopBar(
     onOpenSettings: () -> Unit,
 ) {
     TopAppBar(
-        title = { Text(text = title, maxLines = 1) },
+        // S6: one line, ellipsized — never clipped mid-glyph (see the contract above).
+        title = {
+            Text(
+                text = title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         navigationIcon = {
             IconButton(onClick = onBack) {
                 Icon(
