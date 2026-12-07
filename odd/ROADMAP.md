@@ -23,6 +23,8 @@ Update this file as milestones complete.
 
 ## ⬜ M6 — Polish + tech debt
 
+**In progress** on `feature/m6-polish` (checkpoint 2026-12-07): T1 EPUB chrome tap-to-toggle ✅ (0590c3f + d88398a) · T2 EPUB chapter pill "Chapter 12 (15/32)" ✅ (8465150 + dff0ea5) · T3 PDF bookmarks UI ✅ (1588821 + 7f7dd23 + 189aaca). 303/303 JVM tests + assembleDebug green; every unit independently verified (probe tests kept). **DECIDED at this checkpoint:** the PDF "table of contents" (R15) = a **page-thumbnails grid + go-to-page jump** (the embedded outline is out of v1: `PdfRenderer` exposes none and D3 forbids third-party PDF libs) — implementation is the first thing of the next session. Resume at `odd/tasks/m6-polish-debt.md` T4.
+
 Decided at the M5 close:
 - EPUB reader chrome: tap-to-toggle like the PDF reader (R17 interpretation — today the EPUB top
   bar never hides because Readium's WebView consumes taps; the user chose to mirror the PDF toggle)
@@ -31,8 +33,8 @@ Decided at the M5 close:
   settings) or a percentage. The PDF keeps its slider until its own TOC (R15) exists.
 
 Gaps found during reviews:
-- Bookmarks UI for the PDF reader (today EPUB-only)
-- Define what "table of contents" means for PDF (R15 interpretation)
+- ✅ Bookmarks UI for the PDF reader (today EPUB-only) — done in M6/T3 (stored as `{"page":N}` in the existing bookmarks table, no Room migration)
+- ✅ Define what "table of contents" means for PDF (R15 interpretation) — DECIDED: thumbnails grid + go-to-page (implementation pending: M6/T4)
 - "Keep screen on" toggle (R17 remainder)
 - EPUB top-bar title clipping (5 actions on a narrow phone)
 
