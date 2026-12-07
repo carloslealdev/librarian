@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.readium.navigator.common.defaultInputListener
 import org.readium.navigator.web.reflowable.ReflowableWebRendition
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionController
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionFactory
@@ -71,6 +72,9 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  *   persisting (M4/T3): debounced while reading (a reflowable text reports a position on every scroll
  *   frame) and always once on exit. The callback decides *where* it goes; this file only decides
  *   *when* — the same split the PDF reader uses.
+ * @param onToggleChrome (M6/T1, S1) toggles the reading chrome when Readium reports a tap it did not
+ *   consume. Wired here, not in the screen, because only this file owns the [ReflowableWebRendition]
+ *   and can install the fallback input listener that receives those taps.
  */
 @Composable
 internal fun EpubReaderHost(
@@ -79,6 +83,7 @@ internal fun EpubReaderHost(
     navigationState: EpubNavigationState,
     searchState: EpubSearchState,
     bookmarkState: EpubBookmarkState,
+    onToggleChrome: () -> Unit,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -139,6 +144,7 @@ internal fun EpubReaderHost(
             navigationState = navigationState,
             searchState = searchState,
             bookmarkState = bookmarkState,
+            onToggleChrome = onToggleChrome,
             onLocatorChanged = onLocatorChanged,
             modifier = modifier,
         )
@@ -181,6 +187,7 @@ private fun ReadyRendition(
     navigationState: EpubNavigationState,
     searchState: EpubSearchState,
     bookmarkState: EpubBookmarkState,
+    onToggleChrome: () -> Unit,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -382,9 +389,25 @@ private fun ReadyRendition(
         }
     }
 
+    // M6/T1 (S1): tap-to-toggle chrome, mirroring the PDF reader. The hook is Readium's *fallback*
+    // input listener: the engine's default listener keeps every gesture it handles (edge taps turn
+    // pages, links navigate) and forwards only the taps it drops — exactly the taps the PDF reader
+    // uses to hide its chrome. A Compose overlay cannot do this: a `pointerInput` node intercepts its
+    // whole area even when it consumes nothing (the M5/L3 lesson), so it would steal the pager's
+    // swipes. Remembered per rendition and wired through `rememberUpdatedState` so a recomposition
+    // during the toggle cannot install a stale callback.
+    val currentOnToggleChrome = rememberUpdatedState(onToggleChrome)
+    val chromeTapListener = remember(renditionState) {
+        EpubChromeTapListener { currentOnToggleChrome.value() }
+    }
+
     ReflowableWebRendition(
         state = renditionState,
         modifier = modifier.fillMaxSize(),
+        inputListener = defaultInputListener(
+            renditionState.controller,
+            fallbackListener = chromeTapListener,
+        ),
     )
 }
 

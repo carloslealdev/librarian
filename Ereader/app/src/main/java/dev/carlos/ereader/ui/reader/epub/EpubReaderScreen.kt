@@ -171,6 +171,10 @@ fun EpubReaderScreen(
     // Same rule for the two T6 sheets (S5, S6).
     var searchSheetOpen by rememberSaveable { mutableStateOf(false) }
     var bookmarksSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // M6/T1 (S1): the reading chrome (top bar + progress slider) starts visible and is toggled by a
+    // tap the rendition does not consume — the same contract as the PDF reader's chrome. Saveable,
+    // like the sheets: a rotation mid-read should not flash the chrome back on.
+    var chromeVisible by rememberSaveable { mutableStateOf(EpubChrome.STARTS_VISIBLE) }
     val scope = rememberCoroutineScope()
 
     // S6: this book's bookmarks. `null` id means the row vanished between the tap and the open (a rescan
@@ -207,64 +211,66 @@ fun EpubReaderScreen(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             topBar = {
-                // Unlike the PDF reader, this bar does not hide on tap. The rendition already
-                // consumes taps itself (Readium routes them to a HyperlinkListener/InputListener we
-                // would have to intercept), so a tap-to-hide bar here would fight the engine for the
-                // same gesture. Immersive mode still reclaims the system bars, which is the real
-                // screen real estate.
-                EpubReaderTopBar(
-                    title = book?.title ?: stringResource(R.string.reader_unknown_book),
-                    // S1: the toggle's icon has to describe the *other* mode, so it needs to know which
-                    // one is on. Before DataStore answers, paginated is shown: the same value the store
-                    // would return for a fresh install, so the icon does not flip on first open.
-                    mode = EpubReadingMode.fromScroll(isScroll = settings?.isScroll ?: false),
-                    onBack = onBack,
-                    // S4: only a publication that is actually open has a TOC. Disabling the action
-                    // until then keeps the drawer from promising contents while the book is still
-                    // parsing — and keeps it from showing an empty sheet when the open failed (S7).
-                    tableOfContentsAvailable = navigationState.tableOfContentsLoaded,
-                    onOpenTableOfContents = { scope.launch { drawerState.open() } },
-                    onToggleMode = {
-                        // S1 + S3: the toggle writes the preference; the navigator follows through the
-                        // same flow as any other settings change. One source of truth beats an
-                        // optimistic local state that can disagree with the store after a rotation.
-                        settings?.let { current ->
-                            scope.launch { preferences.setScroll(!current.isScroll) }
-                        }
-                    },
-                    onOpenSettings = { settingsSheetOpen = true },
-                    // S5: disabled until the open publication reports a search service. A book that is
-                    // still opening is not a book without search, so the action waits instead of
-                    // opening a panel that could only say "cannot be searched".
-                    searchAvailable = searchState.available,
-                    onOpenSearch = { searchSheetOpen = true },
-                    // S6: the toggle needs a position to bookmark — the navigator reports one a frame or
-                    // two after the book is laid out. Until then a disabled button is the honest state.
-                    bookmarkAvailable = bookmarkState.currentPosition != null,
-                    bookmarked = bookmarkHereId != null,
-                    onToggleBookmark = {
-                        val current = book
-                        val existing = bookmarkHereId
-                        when {
-                            // A second tap on an already-bookmarked page removes that bookmark: one
-                            // button, one meaning ("this page is / is not bookmarked"), never a duplicate
-                            // row for the same place.
-                            existing != null -> repository.deleteBookmark(existing)
-
-                            current != null -> bookmarkState.candidate()?.let { candidate ->
-                                repository.saveBookmark(
-                                    bookId = current.id,
-                                    locator = candidate.locator,
-                                    label = candidate.label,
-                                    // Today, not the day reading started: the list is ordered by when the
-                                    // bookmark was made, and a session can run past midnight.
-                                    createdAtEpochDay = LocalDate.now().toEpochDay(),
-                                )
+                // M6/T1 (S1): the bar is reading chrome and hides on tap, exactly like the PDF
+                // reader. The old reason for never hiding it ("the rendition consumes taps") only
+                // rules out a Compose overlay: Readium forwards the taps it does not consume to its
+                // fallback input listener (EpubChromeTapListener, wired in EpubReaderHost), which is
+                // where the toggle lives now.
+                if (chromeVisible) {
+                    EpubReaderTopBar(
+                        title = book?.title ?: stringResource(R.string.reader_unknown_book),
+                        // S1: the toggle's icon has to describe the *other* mode, so it needs to know which
+                        // one is on. Before DataStore answers, paginated is shown: the same value the store
+                        // would return for a fresh install, so the icon does not flip on first open.
+                        mode = EpubReadingMode.fromScroll(isScroll = settings?.isScroll ?: false),
+                        onBack = onBack,
+                        // S4: only a publication that is actually open has a TOC. Disabling the action
+                        // until then keeps the drawer from promising contents while the book is still
+                        // parsing — and keeps it from showing an empty sheet when the open failed (S7).
+                        tableOfContentsAvailable = navigationState.tableOfContentsLoaded,
+                        onOpenTableOfContents = { scope.launch { drawerState.open() } },
+                        onToggleMode = {
+                            // S1 + S3: the toggle writes the preference; the navigator follows through the
+                            // same flow as any other settings change. One source of truth beats an
+                            // optimistic local state that can disagree with the store after a rotation.
+                            settings?.let { current ->
+                                scope.launch { preferences.setScroll(!current.isScroll) }
                             }
-                        }
-                    },
-                    onOpenBookmarks = { bookmarksSheetOpen = true },
-                )
+                        },
+                        onOpenSettings = { settingsSheetOpen = true },
+                        // S5: disabled until the open publication reports a search service. A book that is
+                        // still opening is not a book without search, so the action waits instead of
+                        // opening a panel that could only say "cannot be searched".
+                        searchAvailable = searchState.available,
+                        onOpenSearch = { searchSheetOpen = true },
+                        // S6: the toggle needs a position to bookmark — the navigator reports one a frame or
+                        // two after the book is laid out. Until then a disabled button is the honest state.
+                        bookmarkAvailable = bookmarkState.currentPosition != null,
+                        bookmarked = bookmarkHereId != null,
+                        onToggleBookmark = {
+                            val current = book
+                            val existing = bookmarkHereId
+                            when {
+                                // A second tap on an already-bookmarked page removes that bookmark: one
+                                // button, one meaning ("this page is / is not bookmarked"), never a duplicate
+                                // row for the same place.
+                                existing != null -> repository.deleteBookmark(existing)
+    
+                                current != null -> bookmarkState.candidate()?.let { candidate ->
+                                    repository.saveBookmark(
+                                        bookId = current.id,
+                                        locator = candidate.locator,
+                                        label = candidate.label,
+                                        // Today, not the day reading started: the list is ordered by when the
+                                        // bookmark was made, and a session can run past midnight.
+                                        createdAtEpochDay = LocalDate.now().toEpochDay(),
+                                    )
+                                }
+                            }
+                        },
+                        onOpenBookmarks = { bookmarksSheetOpen = true },
+                    )
+                }
             },
         ) { innerPadding ->
             // The rendition and the slider share one Box so the slider floats over the last line of
@@ -302,6 +308,9 @@ fun EpubReaderScreen(
                             // live locator.
                             searchState = searchState,
                             bookmarkState = bookmarkState,
+                            // M6/T1 (S1): the toggle rule lives in EpubChrome; the host wires it to the
+                            // engine's fallback tap listener.
+                            onToggleChrome = { chromeVisible = EpubChrome.toggle(chromeVisible) },
                             // S2/R13: the host hands us a locator when it is worth persisting (debounced
                             // while reading, flushed on exit). Deriving progress here keeps the reader
                             // free of Room and of the library's progress rules — and keeps both testable
@@ -334,9 +343,14 @@ fun EpubReaderScreen(
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
-                        // S4: the progress slider appears only once the navigator reports a position — a
-                        // thumb at 0% while the book is still parsing would be a guess, not a position.
-                        EpubProgress.sliderValue(navigationState.totalProgression)?.let { progression ->
+                        // S4 + M6/T1: the progress slider is reading chrome too — it disappears with
+                        // the top bar (the PDF reader pairs its own slider with the same toggle). It
+                        // appears only once the navigator reports a position: a thumb at 0% while the
+                        // book is still parsing would be a guess, not a position.
+                        EpubChrome.sliderValue(
+                            chromeVisible = chromeVisible,
+                            position = EpubProgress.sliderValue(navigationState.totalProgression),
+                        )?.let { progression ->
                             EpubProgressSlider(
                                 progression = progression,
                                 onSeek = { value ->
