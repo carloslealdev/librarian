@@ -57,6 +57,8 @@ import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.ui.reader.ImmersiveReadingEffect
 import dev.carlos.ereader.ui.reader.ReaderBrightnessEffect
+import dev.carlos.ereader.ui.reader.ReaderKeepScreenOnEffect
+import dev.carlos.ereader.ui.reader.rememberReaderPreferences
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
 import java.time.LocalDate
 import kotlinx.coroutines.flow.flowOf
@@ -116,8 +118,9 @@ data class EpubReadingPositionUpdate(
  * - The M6 cascade from deleting a book to its bookmarks (see the TODO(M6) in `BookmarkEntity`):
  *   deleting a book is an M6 flow and does not exist yet, so the cascade would be code nobody can
  *   reach.
- * - M6 owns reading settings *outside* the reader (and R17's "keep screen on"). The brightness effect
- *   is scoped to this screen on purpose: dimming the window is a property of reading.
+ * - M6 owns reading settings *outside* the reader. The brightness effect is scoped to this screen on
+ *   purpose: dimming the window is a property of reading. R17's "keep screen on" (M6/T5, S5) lives in the
+ *   same sheet, backed by the same global preference the PDF reader's settings sheet edits.
  *
  * The chrome is [EpubReaderTopBar]'s parameter list on purpose: a new action (search, the bookmark
  * toggle, the bookmark list — all added here in T6) is one more `IconButton`, not a redesign of this
@@ -154,6 +157,11 @@ fun EpubReaderScreen(
     // removed when it leaves (see ReaderBrightnessEffect). Follow-system is the default, and passing the
     // sentinel through is what makes "no override" the same code path as a chosen brightness.
     ReaderBrightnessEffect(brightness = settings?.brightness ?: ReaderBrightness.FOLLOW_SYSTEM)
+
+    // S5/R17 "option keep screen on" (M6/T5): the same window effect the PDF reader installs, fed by the
+    // same stored preference. Before DataStore answers it reads as off — the default — so a cold start
+    // never pins the screen awake for a user who never asked.
+    ReaderKeepScreenOnEffect(enabled = settings?.isKeepScreenOn ?: false)
 
     // S4: the host fills this with the publication's TOC and the live position; the drawer and the
     // slider are readers of it. Remembered at screen level because it must survive the host
@@ -393,6 +401,7 @@ fun EpubReaderScreen(
             onMarginsChange = { value -> scope.launch { preferences.setMargins(value) } },
             onThemeChange = { value -> scope.launch { preferences.setTheme(value) } },
             onBrightnessChange = { value -> scope.launch { preferences.setBrightness(value) } },
+            onKeepScreenOnChange = { value -> scope.launch { preferences.setKeepScreenOn(value) } },
             onDismissRequest = { settingsSheetOpen = false },
         )
     }
@@ -640,22 +649,6 @@ private fun rememberBookRepository(): BookRepository {
     val context = LocalContext.current
     return remember(context.applicationContext) {
         (context.applicationContext as EreaderApplication).appContainer.bookRepository
-    }
-}
-
-/**
- * The default [EpubReaderScreen.preferences]: the app's single reading-settings store.
- *
- * Same reasoning as [rememberReadingPositionWriter]: the reader resolves the graph so the navigation
- * destination stays unchanged, and the DataStore-backed store is created once per process by
- * [dev.carlos.ereader.data.AppContainer] (one delegate per file means a second instance would be a second
- * reader of the same file). Tests and previews pass their own instance.
- */
-@Composable
-private fun rememberReaderPreferences(): ReaderPreferences {
-    val context = LocalContext.current
-    return remember(context.applicationContext) {
-        (context.applicationContext as EreaderApplication).appContainer.readerPreferences
     }
 }
 

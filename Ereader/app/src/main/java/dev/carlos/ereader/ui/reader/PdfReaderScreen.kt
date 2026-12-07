@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,6 +82,7 @@ import dev.carlos.ereader.ui.reader.pdf.PdfPageLayout
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRange
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRenderer
 import dev.carlos.ereader.ui.reader.pdf.PdfReadingPosition
+import dev.carlos.ereader.ui.reader.pdf.PdfReadingSettingsSheet
 import dev.carlos.ereader.ui.reader.pdf.PdfTableOfContentsSheet
 import dev.carlos.ereader.ui.reader.pdf.PdfTocSheetState
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
@@ -128,6 +130,13 @@ data class ReadingPositionUpdate(
  * Bookmarks (M6/T3, S3) follow the EPUB reader's model: the rules live in the pure [PdfBookmarks] (a page
  * written into the shared `bookmarks` table's `locator` column, so no Room migration), the pager exposes
  * its page through [PdfBookmarkState], and this file owns the two actions and the sheet.
+ *
+ * Reading settings (M6/T5, S5/R17 "option keep screen on"): the PDF reader had no settings surface, so
+ * the top bar grew one action that opens [PdfReadingSettingsSheet]. Its single switch drives the same
+ * global preference the EPUB sheet drives, and [ReaderKeepScreenOnEffect] — installed next to the
+ * immersive effect — is what turns that preference into a window flag. The PDF keeps the system
+ * brightness: a rasterized page has no theme to paint, and dimming is a separate decision (see
+ * [ReaderBrightnessEffect]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,6 +150,15 @@ fun PdfReaderScreen(
     // S3/R17: full-screen reading. The effect is scoped to this screen, so leaving it (back to the
     // library, or the document failing) always restores the system bars.
     ImmersiveReadingEffect()
+
+    // S5/R17 "option keep screen on" (M6/T5): one global preference, the same one the EPUB reader reads,
+    // so a reader who pinned the screen awake for a book keeps it awake for a PDF too. The PDF reader does
+    // not wait for the store before opening the document (a rasterized page needs none of the reflow
+    // settings), so an unanswered store simply reads as the default "off" for the first frame.
+    val preferences = rememberReaderPreferences()
+    val storedSettings by preferences.settings.collectAsState(initial = null)
+    ReaderKeepScreenOnEffect(enabled = storedSettings?.isKeepScreenOn ?: false)
+    val scope = rememberCoroutineScope()
 
     // Reading chrome = title bar + page slider. It starts visible (on a first open the user must see
     // where "back" is) and a single tap on the page toggles it: with the bars hidden, the page owns
@@ -160,6 +178,9 @@ fun PdfReaderScreen(
     // sheet itself is composed by the document, the only place that has the renderer and the page count
     // a grid of thumbnails needs.
     val tocState = remember { PdfTocSheetState() }
+    // M6/T5 (S5/R17): the reading-settings sheet. Saveable like every other sheet flag: a rotation with it
+    // open should not drop it.
+    var settingsSheetOpen by rememberSaveable { mutableStateOf(false) }
     // The bookmark list is data, not state: it comes from Room through the repository, so the screen
     // resolves the graph the same way the EPUB reader does.
     val repository = rememberBookRepository()
@@ -275,6 +296,16 @@ fun PdfReaderScreen(
                                 contentDescription = stringResource(R.string.pdf_reader_bookmarks),
                             )
                         }
+                        // M6/T5 (S5/R17): reading settings — the entry point this reader did not have.
+                        // Last in the row, because it is the rarest action, and a Tune glyph instead of a
+                        // gear so it reads as "reading settings", not "app settings". Enabled before a
+                        // page is known: the only row in it (keep screen on) does not need the document.
+                        IconButton(onClick = { settingsSheetOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = stringResource(R.string.pdf_reader_settings),
+                            )
+                        }
                     },
                 )
             }
@@ -316,6 +347,18 @@ fun PdfReaderScreen(
             },
             onDeleteBookmark = { id -> repository.deleteBookmark(id) },
             onDismissRequest = { bookmarksSheetOpen = false },
+        )
+    }
+
+    // M6/T5 (S5/R17): the reading-settings sheet, composed only while it is open (the same rule the other
+    // sheets follow: a closed sheet costs nothing and can claim no gesture). Its one row writes the
+    // global "keep screen on" preference, and the collected settings above are what actually flip the
+    // window flag — the sheet never keeps the value itself.
+    if (settingsSheetOpen) {
+        PdfReadingSettingsSheet(
+            keepScreenOn = storedSettings?.isKeepScreenOn ?: false,
+            onKeepScreenOnChange = { value -> scope.launch { preferences.setKeepScreenOn(value) } },
+            onDismissRequest = { settingsSheetOpen = false },
         )
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.ReaderPreferences
+import dev.carlos.ereader.ui.reader.rememberReaderPreferences
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -193,19 +194,5 @@ private fun rememberBookRepository(): BookRepository {
     val context = LocalContext.current
     return remember(context.applicationContext) {
         (context.applicationContext as EreaderApplication).appContainer.bookRepository
-    }
-}
-
-/**
- * The app's single [ReaderPreferences], resolved the same way the EPUB reader resolves it.
- *
- * One instance per process matters here too: `preferencesDataStore` delegates to one file per
- * process, and a second [ReaderPreferences] around the same file would be a second reader of it.
- */
-@Composable
-private fun rememberReaderPreferences(): ReaderPreferences {
-    val context = LocalContext.current
-    return remember(context.applicationContext) {
-        (context.applicationContext as EreaderApplication).appContainer.readerPreferences
     }
 }

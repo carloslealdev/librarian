@@ -8,12 +8,23 @@
     <string name="reader_unknown_book">Reader</string>
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
+    <!-- "Keep screen on" (M6/T5, S5/R17). One global preference behind BOTH readers' settings sheets, so
+         it carries the reader-neutral `reader_` prefix like the shared placeholder above instead of an
+         epub_ or pdf_ one: the label the user reads must not change with the file format. -->
+    <string name="reader_keep_screen_on">Keep screen on</string>
     <string name="back">Back</string>
     <string name="rescan">Scan folder for changes</string>
     <string name="choose_folder">Choose library folder</string>
     <string name="choose_folder_explanation">Choose the folder that contains your EPUB and PDF files. Everything stays on this device.</string>
     <string name="pdf_reader_unreadable">This PDF could not be opened. The file may be damaged, or access to its folder was revoked.</string>
     <string name="pdf_reader_page_slider">Page slider</string>
+    <!-- PDF reading settings (M6/T5, S5/R17). The PDF reader had no settings surface before this task:
+         the action opens a sheet whose only row today is the shared "keep screen on" switch, and the
+         title names the sheet rather than promising more than it renders. The action's description and
+         the title are separate keys for the same reason the EPUB reader keeps both: one names what a tap
+         does, the other names the surface that appears. -->
+    <string name="pdf_reader_settings">Reading settings</string>
+    <string name="pdf_reader_settings_title">Reading settings</string>
     <!-- PDF bookmarks (M6/T3, S3 "Bookmarks UI for the PDF reader", PRD R16/R25). Same feature as the
          EPUB keys above, one format apart: a row is a page ("Page 7") instead of a chapter, and the
          label is built from the page at render time so the table never stores a translated string.

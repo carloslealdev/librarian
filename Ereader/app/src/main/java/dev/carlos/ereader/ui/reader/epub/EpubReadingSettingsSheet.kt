@@ -32,6 +32,7 @@ import dev.carlos.ereader.data.ReaderFontFamily
 import dev.carlos.ereader.data.ReaderSettingRange
 import dev.carlos.ereader.data.ReaderSettings
 import dev.carlos.ereader.data.ReaderTheme
+import dev.carlos.ereader.ui.reader.ReaderKeepScreenOnRow
 import kotlin.math.roundToInt
 
 /**
@@ -53,6 +54,8 @@ import kotlin.math.roundToInt
  * local drag state below keeps the number under the thumb live so the user still sees where they are.
  *
  * @param settings the current stored settings: the sheet renders whichever values the reader is using.
+ * @param onKeepScreenOnChange the new "keep screen on" choice (M6/T5, S5/R17). It is the same stored
+ *   preference the PDF reader's settings sheet edits; the screen owns the write.
  * @param onDismissRequest closed by the scrim, a swipe, or the system back gesture.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +68,7 @@ internal fun EpubReadingSettingsSheet(
     onMarginsChange: (Float) -> Unit,
     onThemeChange: (ReaderTheme) -> Unit,
     onBrightnessChange: (Float) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismissRequest) {
@@ -146,6 +150,14 @@ internal fun EpubReadingSettingsSheet(
                     }
                 },
                 onCommit = { fraction -> onBrightnessChange(EpubBrightness.brightnessAt(fraction)) },
+            )
+
+            // S5/R17 "option keep screen on": the same switch the PDF reader's settings sheet renders
+            // (ReaderKeepScreenOnRow), bound to the same global preference. Off means "let the system
+            // sleep the screen as usual", which is why the row needs no explanation line.
+            ReaderKeepScreenOnRow(
+                checked = settings.isKeepScreenOn,
+                onCheckedChange = onKeepScreenOnChange,
             )
         }
     }
