@@ -23,7 +23,7 @@ Update this file as milestones complete.
 
 ## ⬜ M6 — Polish + tech debt
 
-**In progress** on `feature/m6-polish` (checkpoint 2026-12-07, second session): T1 EPUB chrome tap-to-toggle ✅ (0590c3f + d88398a) · T2 EPUB chapter pill "Chapter 12 (15/32)" ✅ (8465150 + dff0ea5) · T3 PDF bookmarks UI ✅ (1588821 + 7f7dd23 + 189aaca) · T4 PDF contents (R15) ✅ (a467a1d + 8e04fe4 + 2b28f81 + 8b118e5). 327/327 JVM tests + assembleDebug green; every unit independently verified (probe tests kept). T4 shipped as decided: a **page-thumbnails grid + go-to-page jump** (the embedded outline is out of v1: `PdfRenderer` exposes none and D3 forbids third-party PDF libs) with a reject-don't-clamp jump rule. Resume at `odd/tasks/m6-polish-debt.md` T5 ("keep screen on").
+**In progress** on `feature/m6-polish` (checkpoint 2026-12-07, second session): T1 EPUB chrome tap-to-toggle ✅ (0590c3f + d88398a) · T2 EPUB chapter pill "Chapter 12 (15/32)" ✅ (8465150 + dff0ea5) · T3 PDF bookmarks UI ✅ (1588821 + 7f7dd23 + 189aaca) · T4 PDF contents (R15) ✅ (a467a1d + 8e04fe4 + 2b28f81 + 8b118e5) · T5 keep screen on (R17) ✅ (ae8a4d4 + 62b3f2b + 044d0a6 + binding probes). 337/337 JVM tests + assembleDebug green; T1-T5 every unit independently verified (probe tests kept). T4 shipped as decided: a **page-thumbnails grid + go-to-page jump** (embedded outline out of v1: `PdfRenderer` exposes none and D3 forbids third-party PDF libs) with a reject-don't-clamp jump rule. T5 = ONE global `keep_screen_on` preference with two entry points (EPUB settings sheet + the PDF reader's new settings sheet) and a window-flag effect cleared on dispose. Resume at `odd/tasks/m6-polish-debt.md` T6 (EPUB top-bar clipping).
 
 **New scope (user request 2026-12-07):** app theme **light / dark / system** (persisted in DataStore, picked in a new Settings screen from the library top bar) — scheduled as **M6/T12**, right before the accessibility pass (R28 "contrast in both themes" needs a user-facing switch). Feature doc: `odd/tasks/m6-polish-debt.md` S19/T12.
 
@@ -37,7 +37,7 @@ Decided at the M5 close:
 Gaps found during reviews:
 - ✅ Bookmarks UI for the PDF reader (today EPUB-only) — done in M6/T3 (stored as `{"page":N}` in the existing bookmarks table, no Room migration)
 - ✅ Define what "table of contents" means for PDF (R15 interpretation) — DECIDED and DONE in M6/T4: thumbnails grid + go-to-page (commits a467a1d + 8e04fe4 + 2b28f81 + 8b118e5)
-- "Keep screen on" toggle (R17 remainder)
+- "Keep screen on" toggle (R17 remainder) — DONE in M6/T5 (ae8a4d4 + 62b3f2b + 044d0a6)
 - EPUB top-bar title clipping (5 actions on a narrow phone)
 
 Shoulds from the PRD:
