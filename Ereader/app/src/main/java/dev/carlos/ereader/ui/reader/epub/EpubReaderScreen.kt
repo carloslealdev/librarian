@@ -1,5 +1,6 @@
 package dev.carlos.ereader.ui.reader.epub
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -40,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -343,19 +346,30 @@ fun EpubReaderScreen(
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
-                        // S4 + M6/T1: the progress slider is reading chrome too — it disappears with
-                        // the top bar (the PDF reader pairs its own slider with the same toggle). It
-                        // appears only once the navigator reports a position: a thumb at 0% while the
-                        // book is still parsing would be a guess, not a position.
-                        EpubChrome.sliderValue(
+                        // S4 + M6/T1 + M6/T2: the progress slider is reading chrome too — it
+                        // disappears with the top bar (the PDF reader pairs its own slider with the
+                        // same toggle). It appears only once the navigator reports a position: a
+                        // thumb at 0% while the book is still parsing would be a guess, not a
+                        // position.
+                        //
+                        // Without the slider (chrome hidden, or no position to slide to) the pill
+                        // takes over, mirroring the PDF reader: knowing where you are is part of
+                        // reading, not part of the chrome.
+                        val sliderValue = EpubChrome.sliderValue(
                             chromeVisible = chromeVisible,
                             position = EpubProgress.sliderValue(navigationState.totalProgression),
-                        )?.let { progression ->
+                        )
+                        if (sliderValue != null) {
                             EpubProgressSlider(
-                                progression = progression,
+                                progression = sliderValue,
                                 onSeek = { value ->
                                     navigationState.seekTo(EpubProgress.progression(value))
                                 },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        } else {
+                            EpubChapterPositionPill(
+                                position = navigationState.chapterPosition,
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
                         }
@@ -415,6 +429,60 @@ fun EpubReaderScreen(
             onDismissRequest = { bookmarksSheetOpen = false },
         )
     }
+}
+
+/**
+ * The "Chapter 12 (15/32)" pill shown when the progress slider is not on screen (M6/T2, S2),
+ * mirroring the PDF reader's `PageIndicator`: same shape, same typography, same bottom-center slot,
+ * so switching between the two readers does not feel like switching apps.
+ *
+ * The numbers come from [EpubChapterPosition], which already decided which ones exist; this function
+ * only maps that shape onto a string resource. Nothing is rendered for
+ * [EpubChapterPosition.Display.NONE] — the same rule the PDF reader follows instead of printing
+ * "0/0" while the book is still opening.
+ */
+@Composable
+private fun EpubChapterPositionPill(
+    position: EpubChapterPosition,
+    modifier: Modifier = Modifier,
+) {
+    val chapter = position.chapterNumber
+    val pageInChapter = position.pageInChapter
+    val pagesInChapter = position.pagesInChapter
+    val pageInBook = position.pageInBook
+    val pagesInBook = position.pagesInBook
+
+    // Each branch re-checks its own numbers, so the copy and the format can never disagree with the
+    // shape the derivation chose.
+    val text = when {
+        position.display == EpubChapterPosition.Display.CHAPTER_AND_PAGES &&
+            chapter != null && pageInChapter != null && pagesInChapter != null ->
+            stringResource(
+                R.string.epub_reader_chapter_position,
+                chapter,
+                pageInChapter,
+                pagesInChapter,
+            )
+
+        position.display == EpubChapterPosition.Display.CHAPTER_ONLY && chapter != null ->
+            stringResource(R.string.epub_reader_chapter_position_chapter_only, chapter)
+
+        position.display == EpubChapterPosition.Display.BOOK_ONLY &&
+            pageInBook != null && pagesInBook != null ->
+            stringResource(R.string.epub_reader_chapter_position_book, pageInBook, pagesInBook)
+
+        else -> null
+    } ?: return
+
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = modifier
+            .padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 /**

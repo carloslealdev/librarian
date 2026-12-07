@@ -32,6 +32,14 @@
     <string name="epub_reader_toc_empty">This book has no table of contents.</string>
     <string name="epub_reader_progress_slider">Reading progress slider</string>
     <string name="epub_reader_progress_percent">%1$d%%</string>
+    <!-- EPUB position pill (M6/T2, S2: "current chapter of the book + current page over the
+         chapter's page count"). The "pages" are Readium logical positions restricted to the
+         chapter's spine range, so the numbers survive font/size/margin changes. Three formats for
+         the three shapes EpubChapterPosition can report: chapter + range, chapter only (a
+         publication without a position list), and the whole-book range for front matter. -->
+    <string name="epub_reader_chapter_position">Chapter %1$d (%2$d/%3$d)</string>
+    <string name="epub_reader_chapter_position_chapter_only">Chapter %1$d</string>
+    <string name="epub_reader_chapter_position_book">%1$d/%2$d</string>
     <!-- EPUB in-book search (M4/T6, S5/R18 "Text search inside the book", EPUB only per D3). One
          string per state: "searching", "nothing found" and "the engine failed" are three different
          answers, and a shared "no results" would report the last two as if the word is not in the book. -->

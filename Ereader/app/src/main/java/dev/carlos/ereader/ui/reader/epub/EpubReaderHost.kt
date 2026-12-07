@@ -42,6 +42,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.publication.services.locateProgression
+import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.http.DefaultHttpClient
@@ -247,6 +248,10 @@ private fun ReadyRendition(
                     href = locator.href.toString(),
                     fragment = locator.locations.fragments.firstOrNull(),
                     totalProgression = locator.locations.totalProgression,
+                    // M6/T2: the same emission feeds the chapter-position pill. `locations.position`
+                    // is Readium's logical position (1-based, stable across font/size/margins),
+                    // which is the only "page" a reflowable book has.
+                    position = locator.locations.position,
                 )
                 // S6: the same emission keeps the bookmark button honest. It is the *live* position (not
                 // the debounced one handed to the writer below), because the button has to answer "is
@@ -267,6 +272,24 @@ private fun ReadyRendition(
     val tableOfContents = remember(publication) { publication.epubTableOfContents() }
     LaunchedEffect(tableOfContents) {
         navigationState.updateTableOfContents(tableOfContents.entries)
+    }
+
+    // M6/T2 (S2): the position list, as one count per spine item. `positionsByReadingOrder()` is the
+    // only page-like unit Readium offers for reflowable text (see EpubChapterPosition): it walks and
+    // measures the whole book, so it runs off the main thread — the same Dispatchers.IO boundary the
+    // open path uses — and it is read once per publication, since positions do not depend on the
+    // user's font size, margins or theme.
+    //
+    // WHY the hrefs travel with the counts: the pill counts positions *inside a chapter*, so it needs
+    // to know which spine item each count belongs to. A publication without a positions service
+    // returns an empty list, which the state reports as "no page numbers" instead of hiding the
+    // chapter.
+    LaunchedEffect(publication) {
+        val byReadingOrder = withContext(Dispatchers.IO) { publication.positionsByReadingOrder() }
+        navigationState.updatePositions(
+            spineHrefs = publication.readingOrder.map { it.url().toString() },
+            positionCountsPerSpineItem = byReadingOrder.map { it.size },
+        )
     }
 
     // S4: the two navigation actions the chrome can trigger. They are installed only while a live

@@ -46,10 +46,30 @@ internal class EpubNavigationState {
     var totalProgression: Double? by mutableStateOf<Double?>(null)
         private set
 
+    /**
+     * M6/T2 (S2): what the position pill prints — chapter of the book plus the page range of that
+     * chapter — derived from the table of contents, the reading order and the live position.
+     *
+     * WHY it is derived here instead of in the screen: it needs the TOC, the spine and the position
+     * list at once, and the chrome should not have to know that three inputs arrive at three
+     * different times (the TOC and the position list are read after the publication opens, the
+     * position arrives on the first navigator emission). [EpubChapterPosition.None] is the state
+     * before any of them lands, and it renders nothing.
+     */
+    var chapterPosition: EpubChapterPosition by mutableStateOf(EpubChapterPosition.None)
+        private set
+
     // Kept separately so a position update can skip the (allocation-heavy) chapter lookup when the
     // resource did not change: the navigator reports a location on every scroll frame.
     private var currentHref: String? = null
     private var currentFragment: String? = null
+
+    // The two halves of the M6/T2 input: the reading order with its position counts (once per
+    // publication) and the live position (every emission). Both are needed, and either can arrive
+    // first, which is why every write below re-derives instead of caching a result.
+    private var spineHrefs: List<String> = emptyList()
+    private var positionCountsPerSpineItem: List<Int> = emptyList()
+    private var currentPosition: Int? = null
 
     /** Installed by the host while a navigator is alive; no-ops otherwise. */
     internal var jumpToProgression: (Double) -> Unit = {}
@@ -70,19 +90,62 @@ internal class EpubNavigationState {
         tableOfContents = entries
         tableOfContentsLoaded = true
         currentChapterIndex = EpubTableOfContents.currentIndex(entries, currentHref, currentFragment)
+        // The TOC usually arrives after the first position, so it has to re-derive on its own:
+        // without this the pill would stay chapterless for the whole session.
+        refreshChapterPosition()
+    }
+
+    /**
+     * Called by the host once, after the publication is open, with the reading order and how many
+     * logical positions each spine item holds (M6/T2).
+     *
+     * WHY counts instead of Readium's locator lists: the pill only needs the *sizes* of the per-spine
+     * lists, and keeping plain `Int`s is what lets the derivation stay a JVM-tested function. An
+     * empty [positionCountsPerSpineItem] is a publication without a position list, which the pill
+     * renders as chapter-only.
+     */
+    fun updatePositions(spineHrefs: List<String>, positionCountsPerSpineItem: List<Int>) {
+        this.spineHrefs = spineHrefs
+        this.positionCountsPerSpineItem = positionCountsPerSpineItem
+        refreshChapterPosition()
     }
 
     /**
      * Called by the host on every navigator location. [totalProgression] is always refreshed (the
-     * slider must follow the text in both directions); the chapter lookup only runs when the
-     * resource or its anchor changed.
+     * slider must follow the text in both directions) and so is [chapterPosition]; the chapter lookup
+     * only runs when the resource or its anchor changed.
+     *
+     * @param position the locator's `locations.position` (Readium's logical position, 1-based), or
+     *   null when the publication has no position list (M6/T2).
      */
-    fun updatePosition(href: String?, fragment: String?, totalProgression: Double?) {
+    fun updatePosition(
+        href: String?,
+        fragment: String?,
+        totalProgression: Double?,
+        position: Int? = null,
+    ) {
         this.totalProgression = totalProgression
-        if (href == currentHref && fragment == currentFragment) return
+        val positionChanged = position != currentPosition
+        this.currentPosition = position
+        if (href == currentHref && fragment == currentFragment) {
+            // Same resource: only the page number inside the chapter can have moved.
+            if (positionChanged) refreshChapterPosition()
+            return
+        }
         currentHref = href
         currentFragment = fragment
         currentChapterIndex = EpubTableOfContents.currentIndex(tableOfContents, href, fragment)
+        refreshChapterPosition()
+    }
+
+    private fun refreshChapterPosition() {
+        chapterPosition = EpubChapterPosition.derive(
+            chapters = tableOfContents,
+            spineHrefs = spineHrefs,
+            positionCountsPerSpineItem = positionCountsPerSpineItem,
+            currentHref = currentHref,
+            currentPosition = currentPosition,
+        )
     }
 
     /** S4: the slider asked for a position in the whole book (0..1). */
