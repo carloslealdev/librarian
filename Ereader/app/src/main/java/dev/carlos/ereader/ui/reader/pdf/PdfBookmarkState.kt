@@ -49,6 +49,10 @@ internal class PdfBookmarkState {
      * A tap before a pager exists is a no-op. A page past the end of the current file (the stored
      * bookmark outlived a replaced, shorter edition) is not clamped here: `PagerState.scrollToPage`
      * already coerces its argument into the document's page range.
+     *
+     * Since M6/T4 this is also the jump of the table of contents (`PdfTableOfContentsSheet`), because a
+     * thumbnail and a bookmark row ask the pager the same thing — "go to this 1-based page" — and one
+     * seam for both keeps the 1-based/0-based conversion in exactly one place.
      */
     fun goToPage(page: Int) {
         jumpToPage(page - 1)

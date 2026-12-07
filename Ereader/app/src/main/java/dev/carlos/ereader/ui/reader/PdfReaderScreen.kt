@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Warning
@@ -71,6 +72,7 @@ import dev.carlos.ereader.R
 import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
+import dev.carlos.ereader.ui.reader.pdf.PDF_TOC_THUMBNAIL_CACHE_ENTRIES
 import dev.carlos.ereader.ui.reader.pdf.PdfBookmarkState
 import dev.carlos.ereader.ui.reader.pdf.PdfBookmarks
 import dev.carlos.ereader.ui.reader.pdf.PdfBookmarksSheet
@@ -79,6 +81,8 @@ import dev.carlos.ereader.ui.reader.pdf.PdfPageLayout
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRange
 import dev.carlos.ereader.ui.reader.pdf.PdfPageRenderer
 import dev.carlos.ereader.ui.reader.pdf.PdfReadingPosition
+import dev.carlos.ereader.ui.reader.pdf.PdfTableOfContentsSheet
+import dev.carlos.ereader.ui.reader.pdf.PdfTocSheetState
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
 import dev.carlos.ereader.ui.reader.pdf.toPdfBookmarkEntries
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
@@ -149,6 +153,13 @@ fun PdfReaderScreen(
     // should not drop it), while the pager only installs its jump handler while it is alive.
     val bookmarkState = remember { PdfBookmarkState() }
     var bookmarksSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // M6/T4 (S4/R15): the contents sheet's state — open/closed, the typed page and the message of a
+    // rejected input. Remembered at screen level so a recomposition of the document (or of the pager
+    // inside it) does not close the sheet or lose the typed number; a rotation recreates the activity
+    // and therefore closes it, which costs nothing because the whole document is reopened anyway. The
+    // sheet itself is composed by the document, the only place that has the renderer and the page count
+    // a grid of thumbnails needs.
+    val tocState = remember { PdfTocSheetState() }
     // The bookmark list is data, not state: it comes from Room through the repository, so the screen
     // resolves the graph the same way the EPUB reader does.
     val repository = rememberBookRepository()
@@ -190,6 +201,22 @@ fun PdfReaderScreen(
                     },
                     // M6/T3 (S3): exactly the EPUB reader's pair of bookmark actions, in the same order.
                     actions = {
+                        // M6/T4 (S4/R15): the contents — a grid of page thumbnails plus a "go to page"
+                        // jump (see PdfTableOfContentsSheet). First in the row and drawn with the same
+                        // glyph as the EPUB reader's contents action, because it is the same action and
+                        // the one a reader reaches for most often. Enabled only once the pager reports a
+                        // page, exactly like the bookmark toggle next to it: a grid of thumbnails needs
+                        // a document that opened, and a button that visibly does nothing is worse than
+                        // one that is visibly not available yet.
+                        IconButton(
+                            onClick = { tocState.open() },
+                            enabled = bookmarkState.currentPage != null,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.List,
+                                contentDescription = stringResource(R.string.pdf_reader_toc),
+                            )
+                        }
                         // One button with two meanings (add / remove), so the icon *and* the
                         // description follow `bookmarked`: a filled bookmark that would add one is the
                         // single most confusing state this bar can be in. Disabled until the pager
@@ -266,6 +293,7 @@ fun PdfReaderScreen(
                 book = current,
                 chromeVisible = chromeVisible,
                 bookmarkState = bookmarkState,
+                tocState = tocState,
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onSaveReadingPosition = onSaveReadingPosition,
                 modifier = contentModifier,
@@ -326,6 +354,7 @@ private fun PdfDocument(
     book: Book,
     chromeVisible: Boolean,
     bookmarkState: PdfBookmarkState,
+    tocState: PdfTocSheetState,
     onToggleChrome: () -> Unit,
     onSaveReadingPosition: (ReadingPositionUpdate) -> Unit,
     modifier: Modifier = Modifier,
@@ -347,6 +376,13 @@ private fun PdfDocument(
     // The cache belongs to this screen instance: a rotation (which recreates the activity) throws
     // away bitmaps that would be the wrong width anyway, while swipes inside one session stay fast.
     val cache = remember(renderer) { PdfPageCache<Int, Bitmap>() }
+
+    // M6/T4 (S4/R15): thumbnails get their own cache, sized for a grid instead of for one screen, and
+    // deliberately separate from the page cache: sharing it would evict the page the user is reading
+    // every time the contents are opened. It outlives the sheet, so reopening the contents is instant.
+    val thumbnails = remember(renderer) {
+        PdfPageCache<Int, Bitmap>(maxEntries = PDF_TOC_THUMBNAIL_CACHE_ENTRIES)
+    }
 
     val document by produceState<PdfDocumentState>(PdfDocumentState.Loading, renderer) {
         val pageCount = renderer.pageCount()
@@ -371,6 +407,37 @@ private fun PdfDocument(
             onSaveReadingPosition = onSaveReadingPosition,
             modifier = modifier,
         )
+    }
+
+    // M6/T4 (S4/R15): the contents sheet, written only while [PdfTocSheetState.isOpen] says so — and
+    // gated on a document that has laid out its pages, because a grid of thumbnails needs a page count
+    // and a renderer. Composed as a SIBLING of the pager (not inside its layout): the sheet is a surface
+    // over the reader, never a hit-testable layer on top of the page, so a closed sheet cannot claim a
+    // swipe or a pinch (the M5 rule, restated by this task's handoff).
+    val ready = document as? PdfDocumentState.Ready
+    if (ready != null) {
+        if (tocState.isOpen) {
+            PdfTableOfContentsSheet(
+                state = tocState,
+                pageCount = ready.pageCount,
+                // Null before the pager reports a page: the grid then highlights nothing, which is the
+                // honest answer for a document whose current page nobody can vouch for.
+                currentPage = bookmarkState.currentPage,
+                renderer = renderer,
+                thumbnails = thumbnails,
+                onPageSelected = { page ->
+                    // A **1-based** page, exactly like a bookmark row: goToPage is the single boundary
+                    // that turns it into the pager's 0-based index. Navigate first, then close, so the
+                    // sheet slides away over the page the user asked for instead of over the one they
+                    // were leaving.
+                    bookmarkState.goToPage(page)
+                    tocState.dismiss()
+                },
+                // A swipe-down or a tap outside closes the sheet and forgets the typed number, so the
+                // next open starts clean (see PdfTocSheetState.open).
+                onDismissRequest = tocState::dismiss,
+            )
+        }
     }
 }
 

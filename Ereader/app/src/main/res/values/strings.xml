@@ -25,6 +25,20 @@
     <string name="pdf_reader_bookmarks_empty">No bookmarks yet. Use the bookmark button to save your place.</string>
     <string name="pdf_reader_bookmark_delete">Delete bookmark</string>
     <string name="pdf_reader_bookmark_label">Page %1$d</string>
+    <!-- PDF table of contents (M6/T4, S4/R15 interpretation "Miniaturas + salto a página"): a grid of
+         page thumbnails plus a "go to page" jump. A cell is labelled with the page it opens, so the
+         grid reads like the book's pictures with page numbers under them. Two rejected-input strings
+         on purpose: "not a page number" and "a page this document does not have" need different
+         corrections from the user. The range message names the last page instead of counting pages,
+         so it cannot print a wrong plural ("1 pages"). -->
+    <string name="pdf_reader_toc">Table of contents</string>
+    <string name="pdf_reader_toc_title">Contents</string>
+    <string name="pdf_reader_toc_page">Page %1$d</string>
+    <string name="pdf_reader_toc_go_to_page">Go to page</string>
+    <string name="pdf_reader_toc_go">Go</string>
+    <string name="pdf_reader_toc_empty">This document has no pages to show.</string>
+    <string name="pdf_reader_toc_error_not_a_number">Enter a page number, for example 12.</string>
+    <string name="pdf_reader_toc_error_out_of_range">Enter a page between 1 and %1$d.</string>
     <!-- EPUB reader (M4/T2, S1 modes + S7 unsupported/DRM UX). One string per failure mode on
          purpose: "protected by DRM", "not an EPUB" and "the file is gone" need different actions
          from the user, so they must never share a generic "could not be opened" message. -->
