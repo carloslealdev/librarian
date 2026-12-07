@@ -30,6 +30,24 @@ class ReaderSettingsTest {
         assertEquals(ReaderBrightness.FOLLOW_SYSTEM, settings.brightness, 0f)
         // A printed book is paged: same default as EpubReadingMode.PAGINATED (S1).
         assertFalse(settings.isScroll)
+        // S5/R17 "option keep screen on": off unless the reader asked for it, because a fresh install
+        // that pins the screen awake drains a battery nobody chose to spend.
+        assertFalse(settings.isKeepScreenOn)
+    }
+
+    @Test
+    fun `keep screen on survives a storage round trip without disturbing the other settings`() {
+        // M6/T5 (S5/R17): one global preference read by BOTH readers, so its stored value has to come
+        // back exactly as it was written, and an absent key has to read as the same "off" a fresh
+        // install has.
+        assertFalse(ReaderSettings.fromStored().isKeepScreenOn)
+        assertTrue(ReaderSettings.fromStored(isKeepScreenOn = true).isKeepScreenOn)
+        assertFalse(ReaderSettings.fromStored(isKeepScreenOn = false).isKeepScreenOn)
+
+        val stored = ReaderSettings.fromStored(isKeepScreenOn = true, fontSizeSp = 20f)
+        assertTrue(stored.isKeepScreenOn)
+        assertEquals(20f, stored.fontSizeSp, 0f)
+        assertEquals(ReaderTheme.DAY, stored.theme)
     }
 
     @Test
@@ -45,6 +63,7 @@ class ReaderSettingsTest {
         assertEquals(16f, settings.marginsDp, 0f)
         assertEquals(ReaderBrightness.FOLLOW_SYSTEM, settings.brightness, 0f)
         assertFalse(settings.isScroll)
+        assertFalse(settings.isKeepScreenOn)
     }
 
     @Test

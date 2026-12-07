@@ -61,6 +61,7 @@ class ReaderPreferences(context: Context) {
                 theme = preferences[THEME_KEY],
                 brightness = preferences[BRIGHTNESS_KEY],
                 isScroll = preferences[SCROLL_KEY],
+                isKeepScreenOn = preferences[KEEP_SCREEN_ON_KEY],
             )
         }
 
@@ -105,6 +106,16 @@ class ReaderPreferences(context: Context) {
     suspend fun setScroll(isScroll: Boolean) {
         appContext.readerDataStore.edit { preferences ->
             preferences[SCROLL_KEY] = isScroll
+        }
+    }
+
+    /**
+     * S5/R17: "keep screen on" for the reading surface — one global preference behind both readers'
+     * entry points (the EPUB settings sheet and the PDF settings sheet).
+     */
+    suspend fun setKeepScreenOn(keepScreenOn: Boolean) {
+        appContext.readerDataStore.edit { preferences ->
+            preferences[KEEP_SCREEN_ON_KEY] = keepScreenOn
         }
     }
 
@@ -162,6 +173,9 @@ class ReaderPreferences(context: Context) {
         val THEME_KEY = stringPreferencesKey("theme")
         val BRIGHTNESS_KEY = floatPreferencesKey("brightness")
         val SCROLL_KEY = booleanPreferencesKey("scroll")
+        // S5/R17 "keep screen on": ONE key for the whole app, deliberately not an epub_/pdf_ pair. Both
+        // readers install the same window effect, so two keys would let them disagree about one choice.
+        val KEEP_SCREEN_ON_KEY = booleanPreferencesKey("keep_screen_on")
         val SPOILER_OPACITY_KEY = floatPreferencesKey("spoiler_opacity")
         val SPOILER_SOFTNESS_KEY = floatPreferencesKey("spoiler_softness")
     }

@@ -131,7 +131,7 @@ data class ReaderSettingRange(val min: Float, val max: Float, val step: Float) {
 }
 
 /**
- * Every reading setting the EPUB reader applies, as one immutable snapshot.
+ * Every reading setting the readers apply, as one immutable snapshot.
  *
  * WHY one value instead of seven independent flows: the rendition is re-styled as a whole — a theme
  * change and a font size change produce the *same* recomputation of Readium's CSS, so the host applies
@@ -141,6 +141,11 @@ data class ReaderSettingRange(val min: Float, val max: Float, val step: Float) {
  * memory with the note that persisting it belongs to T5. It is stored as the plain `scroll` flag Readium
  * itself uses (see [isScroll]) rather than as the UI enum name, because that is the value the navigator is
  * actually configured with — one less translation to get wrong.
+ *
+ * WHY the model is not EPUB-only even though most of it is: [isKeepScreenOn] (M6/T5, S5/R17) is a
+ * preference of *the reader surface*, and both readers rasterize their pages the same way — a reader who
+ * asked not to have the screen dimmed mid-page asked it of the app, not of one file format. Keeping the
+ * flag in the one settings snapshot is also what keeps ONE DataStore key behind both entry points.
  */
 data class ReaderSettings(
     /**
@@ -170,6 +175,15 @@ data class ReaderSettings(
     val brightness: Float = ReaderBrightness.FOLLOW_SYSTEM,
     /** Paginated (false, the default) or scroll (true): Readium's `scroll` preference (S1). */
     val isScroll: Boolean = false,
+    /**
+     * Keep the screen awake while reading (M6/T5, S5/R17 "option keep screen on").
+     *
+     * WHY it defaults to false and why it is stored as the raw flag the window takes: an app that pins
+     * the screen on without being asked spends the battery of someone who never chose it, and the value
+     * the window effect needs is exactly this boolean — no translation table between the setting and
+     * `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON`.
+     */
+    val isKeepScreenOn: Boolean = false,
 ) {
 
     companion object {
@@ -220,6 +234,7 @@ data class ReaderSettings(
             theme: String? = null,
             brightness: Float? = null,
             isScroll: Boolean? = null,
+            isKeepScreenOn: Boolean? = null,
         ): ReaderSettings = ReaderSettings(
             fontSizeSp = FONT_SIZE.snap(fontSizeSp.orDefault(DEFAULT_FONT_SIZE)),
             fontFamily = fontFamily.toEnumOr(ReaderFontFamily.PUBLISHER),
@@ -228,6 +243,7 @@ data class ReaderSettings(
             theme = theme.toEnumOr(ReaderTheme.DAY),
             brightness = ReaderBrightness.sanitize(brightness),
             isScroll = isScroll ?: false,
+            isKeepScreenOn = isKeepScreenOn ?: false,
         )
 
         /**
