@@ -14,15 +14,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -124,8 +123,10 @@ data class EpubReadingPositionUpdate(
  *   same sheet, backed by the same global preference the PDF reader's settings sheet edits.
  *
  * The chrome is [EpubReaderTopBar]'s parameter list on purpose: a new action (search, the bookmark
- * toggle, the bookmark list — all added here in T6) is one more `IconButton`, not a redesign of this
- * file.
+ * toggle, the bookmark list — all added here in T6) is one more parameter, not a redesign of this
+ * file. Since T6b (S20) a parameter ends up in one of two places — a bar `IconButton` or an entry of
+ * the `⋮` overflow ([EpubReaderTopBarOverflow]) — and which one is a UX decision made in the bar, not
+ * here.
  *
  * @param book the latched library snapshot of the tapped book
  *   (see [dev.carlos.ereader.ui.reader.rememberBookSnapshot]).
@@ -496,8 +497,9 @@ private fun EpubChapterPositionPill(
 }
 
 /**
- * The reading chrome of the EPUB reader: back, table of contents, bookmarks, search, reading mode and
- * settings.
+ * The reading chrome of the EPUB reader: back, table of contents, the bookmark toggle, the `Aa`
+ * settings and a `⋮` overflow holding the rest (in-book search, the bookmark list and the reading-mode
+ * toggle).
  *
  * Extracted from [EpubReaderScreen] so the drawer and the rendition cannot push it deeper into the
  * layout, and so a new action is added in one obvious place (T6 added two: search and the bookmark
@@ -511,18 +513,22 @@ private fun EpubChapterPositionPill(
  * the screen computed (a mode, an availability flag, whether this page is bookmarked) and reports taps,
  * which is what keeps it previewable and keeps Readium and Room out of the drawing code.
  *
- * **S6 (M6/T6) — the title truncates, the controls do not shrink.** Back plus six actions is 7 × 48dp of
- * touch target, and Material3's `TopAppBar` measure policy hands the title only what those controls
+ * **S6 (M6/T6) — the title truncates, the controls do not shrink.** Back plus six actions was 7 × 48dp
+ * of touch target, and Material3's `TopAppBar` measure policy hands the title only what those controls
  * leave over (`barWidth - navigationIcon - actions`, then the title's own 4dp horizontal inset). That
  * leftover is what has to shrink on a narrow phone, so the title is deliberately *bounded by the bar*
  * and never claims width of its own: no `weight(...)`, no `fillMaxWidth()`, no third row. The one thing
  * the slot has to state is how it gives up that space — `maxLines = 1` with
- * [TextOverflow.Ellipsis], because `Text`'s default (`Clip`) is what cut the title mid-glyph. The
- * result on a 412dp phone (Pixel 7) is ~60dp of title, i.e. "Les M…"; the actions keep their exact
- * slots, so nothing becomes unreachable. Below ~364dp of window the leftover is too small to hold an
- * ellipsis at all and the title all but disappears — the controls still fit down to 344dp (7 × 48dp +
- * the bar's own 8dp), and buying the title more room there means removing or regrouping an action,
- * which is a UX decision and not a layout fix.
+ * [TextOverflow.Ellipsis], because `Text`'s default (`Clip`) is what cut the title mid-glyph.
+ *
+ * **S20 (M6/T6b) — the row got shorter instead of the title getting thinner.** On a 360dp phone (the
+ * most common Android width) back + six actions left the title ~16dp: an ellipsis of one glyph, i.e. no
+ * title at all, and no layout fix could buy it more room while seven controls shared the bar. The
+ * decided shape keeps the three actions a reader reaches for *while reading* — table of contents, the
+ * bookmark toggle and `Aa` — visible, and moves the other three (search, the bookmark list, the
+ * reading-mode toggle) behind [EpubReaderTopBarOverflow]. The bar is now back + four slots, so the
+ * title keeps a readable slot at 360dp; the moved actions cost one extra tap and nothing else: same
+ * callbacks, same availability rules, no new feature and no dropped one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -586,50 +592,112 @@ private fun EpubReaderTopBar(
                     ),
                 )
             }
-            // S6: the list of this book's bookmarks (a sheet, see EpubBookmarksSheet). The plural
-            // ribbon glyph, so it is not mistaken for the toggle right next to it. Enabled even before the
-            // navigator reports a position: reading (and deleting from) the list is data, and a tap on a
-            // row only needs the navigator that is being created — not a position anyone has visited.
-            IconButton(onClick = onOpenBookmarks) {
-                Icon(
-                    imageVector = Icons.Filled.Bookmarks,
-                    contentDescription = stringResource(R.string.epub_reader_bookmarks),
-                )
-            }
-            // S5: in-book search.
-            IconButton(onClick = onOpenSearch, enabled = searchAvailable) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.epub_reader_search),
-                )
-            }
             // S3: "Aa" is the glyph every reading app uses for text appearance, which makes it the one
-            // icon a user already knows. It is last in the row on purpose: settings are reached once,
-            // navigation every few pages.
+            // icon a user already knows. It sits after the two navigation actions and before the `⋮`:
+            // the row is ordered by how often a reader reaches for each control while reading.
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     imageVector = Icons.Filled.FormatSize,
                     contentDescription = stringResource(R.string.epub_reader_settings),
                 )
             }
-            IconButton(onClick = onToggleMode) {
-                Icon(
-                    imageVector = if (mode.isScroll) {
-                        Icons.Filled.SwapHoriz
-                    } else {
-                        Icons.Filled.SwapVert
-                    },
-                    contentDescription = stringResource(
-                        if (mode.isScroll) {
-                            R.string.epub_reader_switch_to_paginated
-                        } else {
-                            R.string.epub_reader_switch_to_scroll
-                        },
-                    ),
-                )
-            }
+            // S20 (M6/T6b): everything else — search, the bookmark list, the reading-mode toggle —
+            // lives behind the `⋮`, which is why the title has room again on a 360dp phone. The
+            // control owns its own open/closed state, so the bar stays stateless about the book.
+            EpubReaderTopBarOverflow(
+                mode = mode,
+                searchAvailable = searchAvailable,
+                onOpenSearch = onOpenSearch,
+                onOpenBookmarks = onOpenBookmarks,
+                onToggleMode = onToggleMode,
+            )
         },
     )
+}
+
+/**
+ * The EPUB top bar's `⋮` overflow (M6/T6b, S20): in-book search, the bookmark list and the
+ * paginated/scroll toggle, one tap further away than they were.
+ *
+ * WHY these three and not the other three: the bar keeps what a reader reaches for *while reading a
+ * page* (contents, bookmark this page, text appearance). The three here are reached at a chapter or a
+ * session boundary, so a menu entry costs them nothing they were not already paying in attention.
+ *
+ * WHY labelled rows and not the old icon buttons: the actions were recognisable by their glyph because
+ * they sat alone in a bar. A row of three unnamed icons in a popup is a puzzle; the label is what
+ * carries the meaning, so each entry shows the same words that used to be its content description and
+ * the popup draws no glyph at all (the `⋮` itself keeps one, and its description).
+ *
+ * WHY the popup state lives here: "is my own menu open" is a property of the trigger, not of the
+ * reading session — it must not survive the bar being hidden (chrome toggle) or the screen leaving, and
+ * it is not a preference. [DropdownMenu] composes its content only while it is expanded, so a closed
+ * menu is a `Popup` that does not exist: no overlay node ever sits over the rendition (the M5 rule).
+ *
+ * The three actions keep their exact previous callbacks and availability rules — search still waits for
+ * the publication's search service, and the mode label still names the mode a tap switches *to*.
+ */
+@Composable
+private fun EpubReaderTopBarOverflow(
+    mode: EpubReadingMode,
+    searchAvailable: Boolean,
+    onOpenSearch: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onToggleMode: () -> Unit,
+) {
+    var overflowOpen by remember { mutableStateOf(false) }
+    // The label names the mode a tap switches to, not the one the book is in (the same rule the icon
+    // followed): an entry that reads "scroll mode" while the book already scrolls is a trap.
+    val modeLabel = if (mode.isScroll) {
+        R.string.epub_reader_switch_to_paginated
+    } else {
+        R.string.epub_reader_switch_to_scroll
+    }
+
+    // DropdownMenu positions itself against this Box: the anchor has to wrap the trigger, or the popup
+    // would open at the wrong corner of the bar.
+    Box {
+        IconButton(onClick = { overflowOpen = true }) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.epub_reader_more_options),
+            )
+        }
+        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+            // S6: the list of this book's bookmarks (a sheet, see EpubBookmarksSheet). Enabled even
+            // before the navigator reports a position: reading (and deleting from) the list is data,
+            // and a tap on a row only needs the navigator that is being created — not a position
+            // anyone has visited.
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.epub_reader_bookmarks)) },
+                onClick = {
+                    // Close first: the sheet opens over a bar that is already back to normal, instead
+                    // of over a popup that is still animating away.
+                    overflowOpen = false
+                    onOpenBookmarks()
+                },
+            )
+            // S5: in-book search. Disabled until the open publication reports a search service — a
+            // book that is still opening is not a book without search, and a greyed entry says so
+            // without opening a panel that could only answer "cannot be searched".
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.epub_reader_search)) },
+                onClick = {
+                    overflowOpen = false
+                    onOpenSearch()
+                },
+                enabled = searchAvailable,
+            )
+            // S1 + S3: paginated ↔ scroll. The toggle writes the preference; the navigator follows
+            // through the same flow as any other settings change.
+            DropdownMenuItem(
+                text = { Text(text = stringResource(modeLabel)) },
+                onClick = {
+                    overflowOpen = false
+                    onToggleMode()
+                },
+            )
+        }
+    }
 }
 
 /**

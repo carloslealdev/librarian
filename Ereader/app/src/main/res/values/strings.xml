@@ -137,6 +137,11 @@
     <string name="epub_reader_settings_value_multiplier">%1$.1f×</string>
     <string name="epub_reader_settings_value_dp">%1$.0f dp</string>
     <string name="epub_reader_settings_value_percent">%1$d%%</string>
+    <!-- EPUB top bar overflow (M6/T6b, S20 "overflow menu"). The three moved actions keep their
+         existing labels (epub_reader_search, epub_reader_bookmarks and the two switch-to-* mode
+         strings): in the menu the label *is* the action, so the words that used to be a content
+         description are now the visible row. Only the trigger needs new copy. -->
+    <string name="epub_reader_more_options">More options</string>
     <!-- Anti-spoiler style sheet (M5/T4, S4/R24 "configurable opacity, gradient softness and quick
          presets"). The overlay is mounted in both readers, so these keys carry the feature's own
          prefix instead of an epub_/pdf_ one. The percent label is a format so a translated build can

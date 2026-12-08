@@ -18,7 +18,10 @@ import org.junit.Test
  * The contract they pin (the `TopAppBar` measure policy in Material3 1.4.0 measures the title with
  * `barWidth - navigationIcon - actions`, so the bar itself already bounds the title's claim):
  * 1. the title truncates with an ellipsis instead of being clipped — the actual S6 defect;
- * 2. none of the seven controls (back + six actions) was dropped or shrunk to make room;
+ * 2. the bar still carries every control it is supposed to: back, the three actions S20 keeps
+ *    visible, and the `⋮` overflow anchor. T6b (S20) deliberately moved search, the bookmark list
+ *    and the reading-mode toggle behind that menu, so the six-action claim this test used to make now
+ *    belongs to [EpubReaderTopBarOverflowContractTest] (which pins bar ∪ menu == the previous six);
  * 3. the title never claims width with `weight(...)`/`fillMaxWidth()`, which is what would squeeze
  *    the actions below their 48dp touch targets.
  */
@@ -63,26 +66,27 @@ class EpubReaderTopBarLayoutContractTest {
     }
 
     @Test
-    fun `none of the seven controls was dropped to make room for the title`() {
-        // Six actions + back, each an IconButton (48dp). S6 is fixed inside the space the bar has:
-        // removing or shrinking a control is a UX decision, not a layout fix.
+    fun `none of the controls the bar keeps was dropped to make room for the title`() {
+        // Back + the three actions S20 keeps visible (TOC, bookmark add/remove, Aa) is four
+        // IconButtons; the `⋮` anchor is the last slot. S6's own rule still holds: removing or
+        // shrinking one of *these* is a UX decision, not a layout fix.
         assertEquals(
-            "the bar must keep back + six actions, one IconButton each",
-            7,
+            "the bar must keep back + three visible actions, one IconButton each",
+            4,
             Regex("IconButton\\(").findAll(barText).count(),
         )
         listOf(
             "Icons.AutoMirrored.Filled.ArrowBack" to "back",
             "Icons.AutoMirrored.Filled.List" to "table of contents",
-            "Icons.Filled.Bookmark" to "bookmark toggle",
-            "Icons.Filled.Bookmarks" to "bookmark list",
-            "Icons.Filled.Search" to "in-book search",
+            "Icons.Outlined.BookmarkBorder" to "bookmark toggle",
             "Icons.Filled.FormatSize" to "reading settings",
-            "Icons.Filled.SwapHoriz" to "reading mode",
-            "Icons.Filled.SwapVert" to "reading mode",
         ).forEach { (icon, action) ->
             assertTrue("the $action action must stay in the bar", barText.contains(icon))
         }
+        assertTrue(
+            "the overflow anchor must be the bar's last slot",
+            barText.contains("EpubReaderTopBarOverflow("),
+        )
     }
 
     @Test
@@ -96,6 +100,20 @@ class EpubReaderTopBarLayoutContractTest {
         assertFalse(
             "the bar title must not use fillMaxWidth(): that is what squeezes the actions",
             squashed(barText).contains("fillMaxWidth()"),
+        )
+    }
+
+    @Test
+    fun `the bookmark toggle keeps both of its state icons`() {
+        // T6b's narrowing swapped one branch for the other; the toggle must still render the
+        // bookmarked (filled) state as well as the empty (outlined) one.
+        assertTrue(
+            "the bookmarked state must keep the filled bookmark glyph",
+            barText.contains("Icons.Filled.Bookmark"),
+        )
+        assertTrue(
+            "the unbookmarked state must keep the outlined bookmark glyph",
+            barText.contains("Icons.Outlined.BookmarkBorder"),
         )
     }
 }
