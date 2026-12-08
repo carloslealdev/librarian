@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +82,10 @@ import dev.carlos.ereader.ui.theme.EreaderTheme
  * M6/T9 (S9/R9) adds the reading status: every card shows the effective status (a manual choice when
  * there is one, otherwise the status derived from the reading history) and a long-press menu with the
  * three statuses plus "Auto". The rest of the M1 card layouts is deliberately untouched.
+ *
+ * M6/T7 (S7/R7) adds the sort & filter sheet: one top-bar action opens it, the choices are session state
+ * (`rememberSaveable`, never DataStore), and the list both layouts render comes from the single
+ * [LibraryUiState.visibleBooks] query.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +99,14 @@ fun LibraryScreen(
 ) {
     // The write side of the status menu, resolved once for the whole screen (see the helper below).
     val onSetReadingStatus = rememberReadingStatusWriter()
+    // The R7 view (M6/T7, S7): one order and one chip selection for the whole screen, so the radio group,
+    // the chips and the list cannot disagree about what is being shown. Session state on purpose —
+    // rememberSaveable keeps the chosen view across a rotation, and nothing persists it into DataStore
+    // (a remembered order is a new preference with its own migration story: future scope, not T7).
+    var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
+    var filters by rememberSaveable(stateSaver = LibraryFiltersSaver) { mutableStateOf(LibraryFilters()) }
+    // The sheet is composed only while this is true, so nothing sits over the library when it is closed.
+    var sortFilterOpen by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -100,6 +114,13 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.library_title)) },
                 actions = {
+                    // R7 (S7): the one way into the sort & filter sheet.
+                    IconButton(onClick = { sortFilterOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.FilterList,
+                            contentDescription = stringResource(R.string.library_sort_filter),
+                        )
+                    }
                     IconButton(onClick = onRescan) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -122,6 +143,8 @@ fun LibraryScreen(
         if (uiState.hasFolder) {
             LibraryContent(
                 uiState = uiState,
+                sort = sort,
+                filters = filters,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
                 modifier = Modifier.padding(innerPadding),
@@ -133,15 +156,37 @@ fun LibraryScreen(
             )
         }
     }
+
+    if (sortFilterOpen) {
+        LibrarySortFilterSheet(
+            sort = sort,
+            filters = filters,
+            onSortSelected = { sort = it },
+            onFormatToggled = { filters = filters.toggleFormat(it) },
+            onStatusToggled = { filters = filters.toggleStatus(it) },
+            // Clears the chips, not the order: "Recent" is a valid view, and resetting it would change
+            // the list for a reason the user did not ask for.
+            onClear = { filters = LibraryFilters() },
+            onDismissRequest = { sortFilterOpen = false },
+        )
+    }
 }
 
 @Composable
 private fun LibraryContent(
     uiState: LibraryUiState,
+    sort: LibrarySort,
+    filters: LibraryFilters,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // THE one place the library is filtered and sorted (S7): both layouts render this list, so neither
+    // can show a different library than the other. Keyed on its inputs so a recomposition that changes
+    // none of them does not re-sort a 1,000-book library.
+    val visibleBooks = remember(uiState.books, uiState.readingStatusOverrides, sort, filters) {
+        uiState.visibleBooks(sort, filters)
+    }
     Column(modifier = modifier.fillMaxSize()) {
         if (uiState.isScanning) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -153,6 +198,15 @@ private fun LibraryContent(
             EmptyLibrary(modifier = Modifier.fillMaxSize())
             return@Column
         }
+        // The chips can exclude every book (a PDF-only library filtered to EPUB): say so instead of
+        // showing an empty screen, which would read as a broken library.
+        if (visibleBooks.isEmpty()) {
+            NoMatchingBooks(modifier = Modifier.fillMaxSize())
+            return@Column
+        }
+        // The entry point is NOT part of the grid/list R7 orders: it answers "where was I?", which is a
+        // single most-recent answer by definition (S9's status rule decides it), so re-sorting it by title
+        // or hiding it behind a format chip would remove the one thing it is for.
         uiState.continueReading?.let { book ->
             ContinueReadingCard(book = book, onClick = { onBookClick(book) })
             HorizontalDivider()
@@ -160,12 +214,14 @@ private fun LibraryContent(
         when (uiState.layout) {
             LibraryLayout.GRID -> BookGrid(
                 uiState = uiState,
+                books = visibleBooks,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
             )
 
             LibraryLayout.LIST -> BookList(
                 uiState = uiState,
+                books = visibleBooks,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
             )
@@ -176,6 +232,7 @@ private fun LibraryContent(
 @Composable
 private fun BookGrid(
     uiState: LibraryUiState,
+    books: List<Book>,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
@@ -187,7 +244,7 @@ private fun BookGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(uiState.books, key = { it.id }) { book ->
+        items(books, key = { it.id }) { book ->
             BookCard(
                 book = book,
                 // The card renders the *effective* status (S9), resolved by the state so the card cannot
@@ -204,6 +261,7 @@ private fun BookGrid(
 @Composable
 private fun BookList(
     uiState: LibraryUiState,
+    books: List<Book>,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
@@ -212,7 +270,7 @@ private fun BookList(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-        items(uiState.books, key = { it.id }) { book ->
+        items(books, key = { it.id }) { book ->
             BookRow(
                 book = book,
                 status = uiState.readingStatusOf(book),
@@ -415,7 +473,7 @@ private fun BookStatusMenu(
 
 /** The user-visible name of [status]: the enum names are the stored format, not the UI copy. */
 @Composable
-private fun readingStatusLabel(status: ReadingStatus): String = stringResource(
+internal fun readingStatusLabel(status: ReadingStatus): String = stringResource(
     when (status) {
         ReadingStatus.TO_READ -> R.string.library_reading_status_to_read
         ReadingStatus.READING -> R.string.library_reading_status_reading
@@ -627,6 +685,35 @@ private fun WarningBanner(
             text = message,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+}
+
+/**
+ * Nothing survives the chips (S7): the library has books, but not one matches the selection.
+ *
+ * WHY its own state instead of reusing [EmptyLibrary]: "no books yet" and "no books match these filters"
+ * call for different actions from the user — one is a folder to grant, the other a chip to clear — and a
+ * single message would send them looking for a missing folder that is right there.
+ */
+@Composable
+private fun NoMatchingBooks(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.FilterList,
+            contentDescription = null,
+            modifier = Modifier.size(64.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.library_filter_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
         )
     }
 }

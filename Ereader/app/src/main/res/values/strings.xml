@@ -15,6 +15,25 @@
     <string name="library_reading_status_finished">Finished</string>
     <string name="library_reading_status_auto">Auto</string>
     <string name="library_reading_status_change">Change reading status</string>
+    <!-- Library sort & filter (M6/T7, S7/R7 "Sort: recent, title, author, progress. Filter: format,
+         status"). Two keys for the entry point on purpose (the same split the readers use): the action's
+         description names what a tap does, the sheet's title names the surface that appears. The orders
+         carry their direction ("A–Z") because a sort label that only says "Title" leaves the user
+         guessing which way it goes. Format chips reuse the format names the card badge already shows
+         (EPUB, PDF) instead of translating two uppercase acronyms into four different words. -->
+    <string name="library_sort_filter">Sort &amp; filter</string>
+    <string name="library_sort_filter_title">Sort &amp; filter</string>
+    <string name="library_sort_title">Sort</string>
+    <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_by_title">Title A–Z</string>
+    <string name="library_sort_by_author">Author A–Z</string>
+    <string name="library_sort_progress">Progress</string>
+    <string name="library_filter_format">Format</string>
+    <!-- The same three status names the card badges show (library_reading_status_*): the chip and the
+         badge must never name one status differently. -->
+    <string name="library_filter_status">Status</string>
+    <string name="library_filter_clear">Clear</string>
+    <string name="library_filter_empty">No books match these filters.</string>
     <string name="reader_unknown_book">Reader</string>
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
