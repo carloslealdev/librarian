@@ -2,6 +2,7 @@ package dev.carlos.ereader.data
 
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
+import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import kotlinx.coroutines.CoroutineScope
@@ -145,4 +146,9 @@ private class NoBooks : BookDao() {
     override suspend fun clearAll() = Unit
 
     override suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float) = Unit
+
+    /** M6/T9: the reading-status override is a separate write; these tests never exercise it. */
+    override suspend fun updateReadingStatus(bookId: String, readingStatus: String?) = Unit
+
+    override fun observeReadingStatuses(): Flow<List<BookReadingStatusRow>> = flowOf(emptyList())
 }

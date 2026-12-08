@@ -11,7 +11,7 @@ package dev.carlos.ereader.data.local
  * - file facts (title, author, language, URI, size, cover path, format) come from the scan,
  *   because the file on disk is the source of truth and the user may have renamed or replaced it;
  * - reading state (`progressPercent`, `lastOpenedEpochDay`, `lastPage`, `locator`,
- *   `spoilerHeightFraction`) and
+ *   `spoilerHeightFraction`, `readingStatus`) and
  *   `addedAtEpochDay` come from the existing row, because they describe the user's history, which no
  *   scan can know;
  * - `supported` comes from the scan, because it reports the current file's readability (OQ5).
@@ -35,6 +35,11 @@ internal fun mergeReadingState(scanned: BookEntity, existing: BookEntity?): Book
         // The anti-spoiler height is user state too (M5/T3, S3): the mask height the user set by
         // dragging, which no scan can know. Dropping it would reset every mask on every rescan.
         spoilerHeightFraction = existing.spoilerHeightFraction,
+        // The reading-status override is the user's own judgement about their reading (M6/T9, S9): the
+        // file cannot carry it, so a rescan that dropped it would silently unmark every hand-marked
+        // book. It merges exactly like the resume position — user state always outlives a metadata
+        // refresh (this is the M2 bug the merge exists for).
+        readingStatus = existing.readingStatus,
         addedAtEpochDay = existing.addedAtEpochDay,
     )
 }

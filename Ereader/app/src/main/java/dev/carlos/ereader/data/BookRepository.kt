@@ -88,11 +88,11 @@ class BookRepository internal constructor(
     /**
      * One queued reading-position write; private because callers only ever describe a book state.
      *
-     * Three kinds: the two formats resume by different measures (S2) — a PDF by page, an EPUB by
-     * a text-relative Readium Locator — and the anti-spoiler mask height is a third, independent
-     * piece of per-book user state (M5/T3). All go through the *same* queue: it makes "the last position
-     * the user saw is the last state in the row" true regardless of format, keeps a single DB writer
-     * (which Room prefers) and keeps the failure sink of a lost write in one place.
+     * Four kinds: the two formats resume by different measures (S2) — a PDF by page, an EPUB by
+     * a text-relative Readium Locator — and the anti-spoiler mask height (M5/T3) and the reading-status
+     * override (M6/T9) are independent pieces of per-book user state. All go through the *same* queue: it
+     * makes "the last position the user saw is the last state in the row" true regardless of format, keeps
+     * a single DB writer (which Room prefers) and keeps the failure sink of a lost write in one place.
      */
     private sealed interface PositionWrite {
         val bookId: String
@@ -122,12 +122,28 @@ class BookRepository internal constructor(
             override val bookId: String,
             val heightFraction: Float,
         ) : PositionWrite
+
+        /**
+         * The reading-status override (M6/T9, S9/R9): the [ReadingStatus] name, or null for "auto".
+         *
+         * It rides this queue for the same reason the mask height does: it is per-book user state
+         * written from a tap, and one ordered writer keeps "the last choice is the stored choice" true
+         * even when the user taps twice quickly.
+         */
+        data class Status(
+            override val bookId: String,
+            val storedStatus: String?,
+        ) : PositionWrite
     }
 
     /**
      * Writes are queued instead of fired in parallel so their **order is preserved**: the last page
      * the user saw must be the last state in the row, and two concurrent coroutines would race on
      * exactly that. A single consumer also means one DB writer, which Room likes.
+     *
+     * The same holds for the other per-book user state that rides this queue (the anti-spoiler height
+     * and, since M6/T9, the reading-status override): two quick taps on the card's status menu must
+     * land in tap order, or the stored choice would be the one the user did not pick last.
      */
     private val positionWrites = Channel<PositionWrite>(Channel.UNLIMITED)
 
@@ -153,6 +169,11 @@ class BookRepository internal constructor(
                         is PositionWrite.SpoilerHeight -> bookDao.updateSpoilerHeight(
                             bookId = write.bookId,
                             heightFraction = write.heightFraction,
+                        )
+
+                        is PositionWrite.Status -> bookDao.updateReadingStatus(
+                            bookId = write.bookId,
+                            readingStatus = write.storedStatus,
                         )
                     }
                 } catch (cancellation: CancellationException) {
@@ -283,6 +304,42 @@ class BookRepository internal constructor(
             ),
         )
     }
+
+    /**
+     * Sets (or clears) the manual reading-status override of a book (M6/T9, S9, PRD R9).
+     *
+     * `status = null` is "auto": the override is removed and the status is derived from the reading
+     * history again, which is why clearing is one call and not a second method.
+     *
+     * Non-suspending and queued like the other per-book user state ([saveSpoilerHeight]): the tap that
+     * chooses a status usually ends the interaction, and the write must not depend on the screen staying
+     * alive to finish it.
+     */
+    fun setReadingStatus(bookId: String, status: ReadingStatus?) {
+        positionWrites.trySend(
+            PositionWrite.Status(
+                bookId = bookId,
+                // The stored wire format is the enum name (see BookEntity.readingStatus): one spelling in
+                // the column, readable by a human inspecting the DB.
+                storedStatus = status?.name,
+            ),
+        )
+    }
+
+    /**
+     * The stored reading-status overrides the library draws, keyed by book id (M6/T9, S9).
+     *
+     * An **absent** id means "auto": either the column is NULL or it holds a value this build does not
+     * recognise. Unreadable values are dropped here rather than exposed, so every consumer (the card, and
+     * later the R7 filter) sees the same two-state model and cannot accidentally treat rubbish as a
+     * fourth status.
+     */
+    val readingStatusOverrides: Flow<Map<String, ReadingStatus>> =
+        bookDao.observeReadingStatuses().map { rows ->
+            rows.mapNotNull { row ->
+                ReadingStatusRules.overrideFromStored(row.readingStatus)?.let { status -> row.id to status }
+            }.toMap()
+        }
 
     /**
      * The book's bookmarks, newest first **not** applied here: the sheet asks

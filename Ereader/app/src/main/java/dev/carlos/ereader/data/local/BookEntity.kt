@@ -60,4 +60,20 @@ data class BookEntity(
     /** False for DRM-protected files: shown as unsupported (OQ5). */
     val supported: Boolean = true,
     val addedAtEpochDay: Long,
+    /**
+     * The user's manual reading-status override, or null for "auto" (M6/T9, S9/R9).
+     *
+     * Stored as the [dev.carlos.ereader.data.ReadingStatus] name in plain TEXT, not as a typed column
+     * and not as an ordinal: the DB has to survive an enum refactor, and a name this build no longer
+     * knows reads as "no override" instead of crashing (see `ReadingStatusRules.overrideFromStored`).
+     *
+     * WHY nullable without a default: NULL is "derive the status from the reading history", which is a
+     * real state and the default one — a `DEFAULT 'TO_READ'` would record a choice the user never made
+     * and make "auto" unrepresentable. Same reasoning as [locator] and [spoilerHeightFraction].
+     *
+     * WHY it is the last field: `MIGRATION_5_6` appends the column with `ALTER TABLE`, and SQLite puts
+     * an added column at the end of the row. Declaring it last keeps the exported schema's column order
+     * equal to the on-device table's, which is what `MigrationContractTest` compares.
+     */
+    val readingStatus: String? = null,
 )

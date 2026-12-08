@@ -2,6 +2,7 @@ package dev.carlos.ereader.data
 
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
+import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import java.util.concurrent.atomic.AtomicInteger
@@ -344,6 +345,11 @@ private class RecordingDao : BookDao() {
     override suspend fun clearAll() = Unit
 
     override suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float) = Unit
+
+    /** M6/T9: a separate write kind, exercised by BookRepositoryReadingStatusTest. */
+    override suspend fun updateReadingStatus(bookId: String, readingStatus: String?) = Unit
+
+    override fun observeReadingStatuses(): Flow<List<BookReadingStatusRow>> = flowOf(emptyList())
 
     override suspend fun updateReadingPosition(
         bookId: String,

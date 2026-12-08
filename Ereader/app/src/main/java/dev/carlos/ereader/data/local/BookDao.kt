@@ -6,6 +6,19 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * One row of the reading-status projection: the book id and its stored override (M6/T9, S9/R9).
+ *
+ * WHY a projection and not the whole [BookEntity]: the library needs *only* this column to decide what
+ * the card's status label says, so reading it alone keeps that query off every other column and makes
+ * the contract obvious at the call site. `readingStatus` is the raw stored TEXT — parsing it is
+ * `ReadingStatusRules.overrideFromStored`'s job, not SQL's.
+ */
+data class BookReadingStatusRow(
+    val id: String,
+    val readingStatus: String?,
+)
+
 @Dao
 abstract class BookDao {
 
@@ -77,6 +90,31 @@ abstract class BookDao {
      */
     @Query("UPDATE books SET spoilerHeightFraction = :heightFraction WHERE id = :bookId")
     abstract suspend fun updateSpoilerHeight(bookId: String, heightFraction: Float)
+
+    /**
+     * Stores or clears the reading-status override of one book (M6/T9, S9, PRD R9).
+     *
+     * A separate statement, not part of any position update: the status is independent user state — it
+     * does not move with the reading position, it changes only when the user picks it from the card's
+     * menu, and no position save may write it (a position save that also wrote the status would clear a
+     * manual choice the moment the user turned a page).
+     *
+     * [readingStatus] is the [dev.carlos.ereader.data.ReadingStatus] name or null for "auto": passing
+     * null is how the UI clears the override, so the derived status applies again.
+     */
+    @Query("UPDATE books SET readingStatus = :readingStatus WHERE id = :bookId")
+    abstract suspend fun updateReadingStatus(bookId: String, readingStatus: String?)
+
+    /**
+     * Every book's stored reading-status override, raw (M6/T9, S9).
+     *
+     * WHY its own query instead of reusing [observeAll]: the library already observes the whole table for
+     * its metadata, and folding this column into that flow would mean changing the UI model every
+     * reader consumes. One narrow query keeps the status observable on its own, and the value is parsed
+     * where the rules live (the repository), never in SQL.
+     */
+    @Query("SELECT id, readingStatus FROM books")
+    abstract fun observeReadingStatuses(): Flow<List<BookReadingStatusRow>>
 
     @Query("DELETE FROM books WHERE id NOT IN (:keepIds)")
     abstract suspend fun deleteMissing(keepIds: List<String>)

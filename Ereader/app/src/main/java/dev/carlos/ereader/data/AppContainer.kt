@@ -7,6 +7,7 @@ import dev.carlos.ereader.data.local.MIGRATION_1_2
 import dev.carlos.ereader.data.local.MIGRATION_2_3
 import dev.carlos.ereader.data.local.MIGRATION_3_4
 import dev.carlos.ereader.data.local.MIGRATION_4_5
+import dev.carlos.ereader.data.local.MIGRATION_5_6
 import dev.carlos.ereader.data.scan.LibraryScanner
 
 /**
@@ -37,7 +38,7 @@ class AppContainer(context: Context) {
         appContext,
         EreaderDatabase::class.java,
         "ereader.db",
-    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
 
     private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
 

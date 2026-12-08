@@ -2,6 +2,7 @@ package dev.carlos.ereader.data.local
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -22,6 +23,19 @@ import java.lang.reflect.Proxy
  * shipping.
  */
 class MigrationContractTest {
+
+    private companion object {
+        /**
+         * One column entry of an exported schema: `columnName`, then `affinity`, then an optional
+         * `notNull`.
+         *
+         * The export pretty-prints one key per line, so the pattern has to tolerate whitespace between
+         * the keys. It deliberately does not match the `createSql` string, which carries no JSON keys.
+         */
+        val BOOK_COLUMN_PATTERN = Regex(
+            "\"columnName\": \"([^\"]+)\",\\s*\"affinity\": \"([A-Z]+)\"(?:,\\s*\"notNull\": (true|false))?",
+        )
+    }
 
     @Test
     fun `migration covers exactly version 1 to 2`() {
@@ -124,6 +138,96 @@ class MigrationContractTest {
     }
 
     @Test
+    fun `migration covers exactly version 5 to 6`() {
+        assertEquals(5, MIGRATION_5_6.startVersion)
+        assertEquals(6, MIGRATION_5_6.endVersion)
+    }
+
+    @Test
+    fun `migration only adds the readingStatus column`() {
+        // M6/T9, S9: the reading-status override is per book, so it is one nullable column on the book
+        // row. Nullable and without DEFAULT (same reasoning as `locator` and `spoilerHeightFraction`):
+        // NULL is "no override, derive the status", which is a real state distinct from any chosen
+        // status, and a nullable ADD COLUMN leaves every existing row's values untouched.
+        assertEquals(
+            listOf("ALTER TABLE books ADD COLUMN readingStatus TEXT"),
+            recordedSql { MIGRATION_5_6.migrate(it) },
+        )
+    }
+
+    @Test
+    fun `migration 5 to 6 cannot rewrite the rows it keeps`() {
+        // The "every row and every reading-state field survives" proof, as far as a statement list can
+        // carry it: an ADD COLUMN is the only form of ALTER that copies no rows (SQLite appends NULL to
+        // the existing records), so a single additive statement is what makes the v5 data structurally
+        // unlosable. Any UPDATE, DELETE, INSERT or table rebuild would mean the migration touches rows
+        // it was never asked to touch, and this test refuses that even if the exact-SQL test above were
+        // ever relaxed to a prefix match.
+        val statements = recordedSql { MIGRATION_5_6.migrate(it) }
+
+        assertEquals("a second statement is how a migration starts destroying data", 1, statements.size)
+        val statement = statements.single()
+        assertEquals("ALTER TABLE books ADD COLUMN readingStatus TEXT", statement)
+        listOf("DELETE", "UPDATE", "INSERT", "REPLACE", "DROP", "RENAME", "CREATE", "PRAGMA")
+            .forEach { forbidden ->
+                assertTrue(
+                    "statement '$statement' can touch existing rows ($forbidden)",
+                    !statement.contains(forbidden, ignoreCase = true),
+                )
+            }
+    }
+
+    @Test
+    fun `exported schema v6 keeps every version 5 book column untouched`() {
+        // The second half of the preservation proof, on the shape instead of the statements: the table
+        // v6 produces is the v5 table plus one nullable TEXT column at the end. Nothing is dropped and
+        // nothing is retyped — so progressPercent, lastOpenedEpochDay, lastPage, locator and
+        // spoilerHeightFraction keep both their names and their affinities, and a NULL readingStatus is
+        // the only value an existing row can gain.
+        val v5Columns = bookColumns(version = 5)
+        val v6Columns = bookColumns(version = 6)
+
+        assertEquals(
+            "the books table must be v5 plus one column, in the same order",
+            v5Columns,
+            v6Columns.dropLast(1),
+        )
+        assertEquals(BookColumn(name = "readingStatus", affinity = "TEXT", notNull = false), v6Columns.last())
+        // Named explicitly because these are the reading state a failed migration would cost the user.
+        listOf("progressPercent", "lastOpenedEpochDay", "lastPage", "locator", "spoilerHeightFraction")
+            .forEach { column ->
+                assertTrue(
+                    "reading-state column $column lost in the v6 export",
+                    v6Columns.any { it.name == column },
+                )
+            }
+    }
+
+    @Test
+    fun `exported schema v6 leaves the bookmarks table unchanged`() {
+        // T9 touches `books` only: bookmarks live in a sibling table (M4/T6) and a reading-status column
+        // is no reason to rebuild them.
+        assertEquals(
+            exportedCreateSql(version = 5, table = "bookmarks"),
+            exportedCreateSql(version = 6, table = "bookmarks"),
+        )
+    }
+
+    @Test
+    fun `historical exports never gain the readingStatus column`() {
+        // Versions 1-5 shipped without a reading status. If one of those files ever contains the
+        // column, the exports were regenerated rather than extended — and the migration written against
+        // them describes a database no user has.
+        (1..5).forEach { version ->
+            val text = exportedSchema(version)
+            assertFalse(
+                "schema v$version was rewritten with the readingStatus column",
+                text.contains("readingStatus"),
+            )
+        }
+    }
+
+    @Test
     fun `historical exports never gain the spoilerHeightFraction column`() {
         // Versions 1-4 shipped without the anti-spoiler height. If one of those files ever contains
         // the column, the exports were regenerated rather than extended — and the migrations written
@@ -218,6 +322,35 @@ class MigrationContractTest {
         assertTrue("unterminated createSql of $table in schema v$version", sqlEnd > sqlStart)
 
         return text.substring(sqlStart, sqlEnd).replace("\${TABLE_NAME}", table)
+    }
+
+    /** One column of a table, as an exported schema describes it. */
+    private data class BookColumn(val name: String, val affinity: String, val notNull: Boolean)
+
+    /**
+     * The `books` columns of the [version] export, in the order the export lists them.
+     *
+     * Parsed instead of hand-copied for the same reason [exportedCreateSql] compares against the export:
+     * a hand-written copy of the schema is what lets an entity and a migration drift apart. The block is
+     * anchored on the `books` `tableName` so the `bookmarks` fields can never be read as book columns.
+     */
+    private fun bookColumns(version: Int): List<BookColumn> {
+        val text = exportedSchema(version)
+        val blockStart = text.indexOf("\"tableName\": \"books\"")
+        assertTrue("books table not found in schema v$version", blockStart >= 0)
+        val nextTable = text.indexOf("\"tableName\": \"", startIndex = blockStart + 1)
+        val block = if (nextTable < 0) text.substring(blockStart) else text.substring(blockStart, nextTable)
+
+        val columns = BOOK_COLUMN_PATTERN.findAll(block).map { match ->
+            BookColumn(
+                name = match.groupValues[1],
+                affinity = match.groupValues[2],
+                // Room omits `notNull` for nullable columns, so "absent" is the nullable case.
+                notNull = match.groupValues[3] == "true",
+            )
+        }.toList()
+        assertTrue("no columns parsed from the books table of schema v$version", columns.isNotEmpty())
+        return columns
     }
 
     /** Reads an exported schema and asserts it belongs to the version the test is about. */

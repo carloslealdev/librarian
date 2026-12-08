@@ -1,5 +1,6 @@
 package dev.carlos.ereader.data.local
 
+import dev.carlos.ereader.data.ReadingStatus
 import dev.carlos.ereader.model.BookFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,8 @@ class ReadingStateMergeTest {
         assertEquals(null, merged.lastOpenedEpochDay)
         assertEquals(0, merged.lastPage)
         assertEquals(null, merged.locator)
+        // A first-seen book starts at "auto" (S9): its status is derived until the user marks it.
+        assertEquals(null, merged.readingStatus)
     }
 
     @Test
@@ -65,6 +68,21 @@ class ReadingStateMergeTest {
         val merged = mergeReadingState(scanned, existing)
 
         assertEquals(0.4f, merged.spoilerHeightFraction!!, 1e-4f)
+    }
+
+    @Test
+    fun `existing book keeps its reading status override`() {
+        // M6/T9, S9: the reading status is a manual choice about the user's own reading, so no scan can
+        // know it. Dropping it here would reset every hand-marked book on the next rescan — the same
+        // class of bug the rest of this file exists to forbid, on the newest column.
+        val scanned = scannedEntity(id = "known-book", addedAtEpochDay = 20_500L)
+        val existing = scannedEntity(id = "known-book", addedAtEpochDay = 19_000L).copy(
+            readingStatus = ReadingStatus.FINISHED.name,
+        )
+
+        val merged = mergeReadingState(scanned, existing)
+
+        assertEquals(ReadingStatus.FINISHED.name, merged.readingStatus)
     }
 
     @Test

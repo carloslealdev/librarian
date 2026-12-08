@@ -6,9 +6,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Version 5 schema: the library (`books`, carrying both reading positions — the PDF resume page from
- * M3 and the EPUB resume `Locator` blob from M4/T3, both S2 — and the per-book anti-spoiler mask
- * height from M5/T3, S3) and the EPUB bookmarks (`bookmarks`, M4/T6, S6).
+ * Version 6 schema: the library (`books`, carrying both reading positions — the PDF resume page from
+ * M3 and the EPUB resume `Locator` blob from M4/T3, both S2 — the per-book anti-spoiler mask height from
+ * M5/T3, S3, and the reading-status override from M6/T9, S9) and the EPUB bookmarks (`bookmarks`,
+ * M4/T6, S6).
  *
  * WHY bookmarks are a second table and not columns on `books`: one book has many bookmarks, and the
  * `books` row is the one [BookDao.replaceAll] rewrites on every rescan. A list of bookmarks in a
@@ -18,9 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *
  * Schema exports land in app/schemas/ (kept in git) so future migrations can be reviewed
  * against the exact previous shape:
- * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `5.json`.
+ * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `6.json`.
  */
-@Database(entities = [BookEntity::class, BookmarkEntity::class], version = 5, exportSchema = true)
+@Database(entities = [BookEntity::class, BookmarkEntity::class], version = 6, exportSchema = true)
 abstract class EreaderDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 
@@ -107,5 +108,28 @@ val MIGRATION_3_4: Migration = object : Migration(3, 4) {
 val MIGRATION_4_5: Migration = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE books ADD COLUMN spoilerHeightFraction REAL")
+    }
+}
+
+/**
+ * v5 -> v6 (M6/T9, S9/R9): add the per-book reading-status override.
+ *
+ * Why additive and nullable, the identical reasoning as `locator` (v2 -> v3) and
+ * `spoilerHeightFraction` (v4 -> v5): a real library already exists on users' devices, and `ADD COLUMN`
+ * copies no rows — SQLite appends a NULL to every existing record instead of rewriting the table — so
+ * there is no window where a crash could leave the library half-migrated, and no existing value
+ * (progress, resume page, EPUB locator, mask height) is read or rewritten on the way.
+ *
+ * Why NULL and not a `DEFAULT 'TO_READ'`: S9 decided a HYBRID status where "auto" (derive from the
+ * progress) is the default and a manual choice is the exception. A default would fabricate a choice for
+ * every existing book and make "auto" impossible to store afterwards; NULL says exactly "nobody chose,
+ * derive it" (see `ReadingStatusRules`).
+ *
+ * The migration test asserts this statement list exactly (MigrationContractTest) — a second statement
+ * here is how a migration starts destroying data.
+ */
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE books ADD COLUMN readingStatus TEXT")
     }
 }
