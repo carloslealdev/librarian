@@ -57,11 +57,18 @@ data class LibraryUiState(
     )
 
     /**
-     * Entry point for PRD R4 "Continue reading": the supported, unfinished book
-     * with the most recent reading session.
+     * Entry point for PRD R4 "Continue reading": the supported book whose **effective** status is
+     * [ReadingStatus.READING], with the most recent reading session.
+     *
+     * WHY the effective status and no longer a progress range (M6/T7, follow-up from T9's verification):
+     * the old rule (`progressPercent in 1..99`) offered a 95–99% book as "the book to continue" while that
+     * same book's card read "Finished" (S9: ≥95% is finished). Two answers about one book, side by side, is
+     * the bug — and the S9 answer is the one the user decided on, so the entry point reads it instead of
+     * keeping a second range. A book marked "Finished" by hand drops out here too, and one marked
+     * "Reading" by hand is offered even at 0% (the manual choice is the user's word on the subject).
      */
     val continueReading: Book? = books
-        .filter { it.supported && it.progressPercent in 1..99 }
+        .filter { it.supported && readingStatusOf(it) == ReadingStatus.READING }
         .maxByOrNull { it.lastOpenedEpochDay ?: Long.MIN_VALUE }
 }
 
