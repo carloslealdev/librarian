@@ -23,7 +23,7 @@ Update this file as milestones complete.
 
 ## ⬜ M6 — Polish + tech debt
 
-**In progress** on `feature/m6-polish` (checkpoint 2026-12-07, second session): T1 EPUB chrome tap-to-toggle ✅ (0590c3f + d88398a) · T2 EPUB chapter pill "Chapter 12 (15/32)" ✅ (8465150 + dff0ea5) · T3 PDF bookmarks UI ✅ (1588821 + 7f7dd23 + 189aaca) · T4 PDF contents (R15) ✅ (a467a1d + 8e04fe4 + 2b28f81 + 8b118e5) · T5 keep screen on (R17) ✅ (ae8a4d4 + 62b3f2b + 044d0a6 + binding probes) · T6 EPUB top-bar title clipping ✅ (4f4a4a3). 340/340 JVM tests + assembleDebug green; T1-T6 every unit independently verified or closed with its Risk line (probe tests kept). T4 shipped as decided: a **page-thumbnails grid + go-to-page jump** (embedded outline out of v1: `PdfRenderer` exposes none and D3 forbids third-party PDF libs) with a reject-don't-clamp jump rule. T5 = ONE global `keep_screen_on` preference with two entry points (EPUB settings sheet + the PDF reader's new settings sheet) and a window-flag effect cleared on dispose. Resume at `odd/tasks/m6-polish-debt.md` T9 (reading status, Room migration) — T9 executes BEFORE T7 because R7's status filter consumes R9's field (feature doc Log L15).
+**In progress** on `feature/m6-polish` (checkpoint 2026-12-07, second session): T1 EPUB chrome tap-to-toggle ✅ (0590c3f + d88398a) · T2 EPUB chapter pill "Chapter 12 (15/32)" ✅ (8465150 + dff0ea5) · T3 PDF bookmarks UI ✅ (1588821 + 7f7dd23 + 189aaca) · T4 PDF contents (R15) ✅ (a467a1d + 8e04fe4 + 2b28f81 + 8b118e5) · T5 keep screen on (R17) ✅ (ae8a4d4 + 62b3f2b + 044d0a6 + binding probes) · T6 EPUB top-bar title clipping ✅ (4f4a4a3) · T9 reading status híbrido (R9, Room v6) ✅ (76f2c29 + 3f4a857 + 04685ec + real-SQLite probes). 375/375 JVM tests + assembleDebug green; T1-T5, T9 independently verified 5/5 (probe tests kept), T6 closed with a RED-pinned property test. T4 shipped as decided: a **page-thumbnails grid + go-to-page jump** (embedded outline out of v1: `PdfRenderer` exposes none and D3 forbids third-party PDF libs) with a reject-don't-clamp jump rule. T5 = ONE global `keep_screen_on` preference with two entry points (EPUB settings sheet + the PDF reader's new settings sheet) and a window-flag effect cleared on dispose. Resume at `odd/tasks/m6-polish-debt.md` T6b (EPUB top-bar overflow menu, user-decided) → T7 (sort/filter, now unblocked: the status filter reads T9's effective status) → T8.
 
 **New scope (user request 2026-12-07):** app theme **light / dark / system** (persisted in DataStore, picked in a new Settings screen from the library top bar) — scheduled as **M6/T12**, right before the accessibility pass (R28 "contrast in both themes" needs a user-facing switch). Feature doc: `odd/tasks/m6-polish-debt.md` S19/T12.
 
@@ -38,11 +38,11 @@ Gaps found during reviews:
 - ✅ Bookmarks UI for the PDF reader (today EPUB-only) — done in M6/T3 (stored as `{"page":N}` in the existing bookmarks table, no Room migration)
 - ✅ Define what "table of contents" means for PDF (R15 interpretation) — DECIDED and DONE in M6/T4: thumbnails grid + go-to-page (commits a467a1d + 8e04fe4 + 2b28f81 + 8b118e5)
 - "Keep screen on" toggle (R17 remainder) — DONE in M6/T5 (ae8a4d4 + 62b3f2b + 044d0a6)
-- ✅ EPUB top-bar title clipping — DONE in M6/T6 (the title now ellipsizes instead of hard-clipping; residual: windows narrower than ~364dp leave the title a sliver while the 7 controls still fit — buying it room needs a UX decision on regrouping/removing an action: fold search + bookmark list behind one surface, or an overflow menu — PENDING the user)
+- ✅ EPUB top-bar title clipping — DONE in M6/T6 (the title now ellipsizes instead of hard-clipping). Its 360dp residual RESOLVED by user decision (2026-12-07): **overflow menu (⋮)** keeping 3-4 most-used actions visible so the title keeps its slot on the most common phone width → tracked as **M6/T6b** (S20)
 
 Shoulds from the PRD:
 - Library sort/filter (R7) and search (R8)
-- Reading status: to-read / reading / finished (R9)
+- Reading status: to-read / reading / finished (R9) — DONE in M6/T9 (hybrid semantics decided by the user: nullable override wins, else derived never-opened→to-read / ≥95%→finished / else reading; Room v6 + real-SQLite migration probe). Follow-up noted: `continueReading` (progress 1..99) can still offer a 95-99% book whose badge reads Finished — align in T7.
 - Highlights + notes, exportable, EPUB only (R19 / OQ7)
 - Backup/restore of reading data as JSON (R29)
 - Accessibility: TalkBack labels, large fonts, contrast (R28)
