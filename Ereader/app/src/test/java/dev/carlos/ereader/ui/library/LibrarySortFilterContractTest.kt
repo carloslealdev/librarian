@@ -151,4 +151,17 @@ class LibrarySortFilterContractTest {
             sheet.contains("R.string.library_reading_status_"),
         )
     }
+
+    @Test
+    fun `the visible list recomputes when a status override changes`() {
+        // Advisory (a) of T7's independent verification: the memo keys of visibleBooks are the only
+        // thing that makes a long-press status change repaint the FILTERED list. Dropping
+        // `readingStatusOverrides` from them would keep a stale, wrong list on screen while the card
+        // itself already shows the new status — a bug no other test can see.
+        val screen = source("LibraryScreen.kt")
+        assertTrue(
+            "the visible list must be keyed on books, status overrides, sort and filters",
+            screen.contains("remember(uiState.books, uiState.readingStatusOverrides, sort, filters)"),
+        )
+    }
 }
