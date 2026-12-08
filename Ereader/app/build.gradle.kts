@@ -69,6 +69,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
+    // Real-SQLite migration probes (M6/T9, Risk item 1): JVM-only, never packaged in the APK.
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
