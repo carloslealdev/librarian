@@ -4,9 +4,11 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
@@ -34,6 +37,8 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,19 +49,26 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.R
+import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.MockBooks
+import dev.carlos.ereader.data.ReadingStatus
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.BookFormat
 import dev.carlos.ereader.ui.theme.EreaderTheme
@@ -64,6 +76,10 @@ import dev.carlos.ereader.ui.theme.EreaderTheme
 /**
  * Library screen (PRD R2/R3/R4/R6): covers in grid or list layout, book metadata,
  * a "Continue reading" entry point, and visible non-blocking warnings for skipped files.
+ *
+ * M6/T9 (S9/R9) adds the reading status: every card shows the effective status (a manual choice when
+ * there is one, otherwise the status derived from the reading history) and a long-press menu with the
+ * three statuses plus "Auto". The rest of the M1 card layouts is deliberately untouched.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +91,9 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The write side of the status menu, resolved once for the whole screen (see the helper below).
+    val onSetReadingStatus = rememberReadingStatusWriter()
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -104,6 +123,7 @@ fun LibraryScreen(
             LibraryContent(
                 uiState = uiState,
                 onBookClick = onBookClick,
+                onSetReadingStatus = onSetReadingStatus,
                 modifier = Modifier.padding(innerPadding),
             )
         } else {
@@ -119,6 +139,7 @@ fun LibraryScreen(
 private fun LibraryContent(
     uiState: LibraryUiState,
     onBookClick: (Book) -> Unit,
+    onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -137,16 +158,26 @@ private fun LibraryContent(
             HorizontalDivider()
         }
         when (uiState.layout) {
-            LibraryLayout.GRID -> BookGrid(books = uiState.books, onBookClick = onBookClick)
-            LibraryLayout.LIST -> BookList(books = uiState.books, onBookClick = onBookClick)
+            LibraryLayout.GRID -> BookGrid(
+                uiState = uiState,
+                onBookClick = onBookClick,
+                onSetReadingStatus = onSetReadingStatus,
+            )
+
+            LibraryLayout.LIST -> BookList(
+                uiState = uiState,
+                onBookClick = onBookClick,
+                onSetReadingStatus = onSetReadingStatus,
+            )
         }
     }
 }
 
 @Composable
 private fun BookGrid(
-    books: List<Book>,
+    uiState: LibraryUiState,
     onBookClick: (Book) -> Unit,
+    onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -156,92 +187,261 @@ private fun BookGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(books, key = { it.id }) { book ->
-            BookCard(book = book, onClick = { onBookClick(book) })
+        items(uiState.books, key = { it.id }) { book ->
+            BookCard(
+                book = book,
+                // The card renders the *effective* status (S9), resolved by the state so the card cannot
+                // drift from what the R7 filter will compute.
+                status = uiState.readingStatusOf(book),
+                statusOverride = uiState.readingStatusOverrides[book.id],
+                onClick = { onBookClick(book) },
+                onSetReadingStatus = { status -> onSetReadingStatus(book, status) },
+            )
         }
     }
 }
 
 @Composable
 private fun BookList(
-    books: List<Book>,
+    uiState: LibraryUiState,
     onBookClick: (Book) -> Unit,
+    onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-        items(books, key = { it.id }) { book ->
-            BookRow(book = book, onClick = { onBookClick(book) })
+        items(uiState.books, key = { it.id }) { book ->
+            BookRow(
+                book = book,
+                status = uiState.readingStatusOf(book),
+                statusOverride = uiState.readingStatusOverrides[book.id],
+                onClick = { onBookClick(book) },
+                onSetReadingStatus = { status -> onSetReadingStatus(book, status) },
+            )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookCard(
     book: Book,
+    status: ReadingStatus,
+    statusOverride: ReadingStatus?,
     onClick: () -> Unit,
+    onSetReadingStatus: (ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.clickable(onClick = onClick)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            BookCover(book = book, modifier = Modifier.fillMaxWidth().height(140.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = book.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = book.author,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            BookMetadata(book = book, modifier = Modifier.padding(top = 4.dp))
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                // Long press opens the status menu (S9); a normal tap still opens the book, so the M1
+                // interaction is unchanged.
+                .combinedClickable(
+                    onLongClickLabel = stringResource(R.string.library_reading_status_change),
+                    onLongClick = { menuExpanded = true },
+                    onClick = onClick,
+                ),
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                BookCover(book = book, modifier = Modifier.fillMaxWidth().height(140.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = book.author,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BookMetadata(book = book, modifier = Modifier.padding(top = 4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                // Its own row instead of one more chip inside BookMetadata: the metadata row is width
+                // constrained in a narrow grid cell, and a third chip there would ellipsize the file size.
+                ReadingStatusBadge(status = status)
+            }
         }
+        BookStatusMenu(
+            expanded = menuExpanded,
+            currentOverride = statusOverride,
+            onDismissRequest = { menuExpanded = false },
+            onStatusSelected = onSetReadingStatus,
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookRow(
     book: Book,
+    status: ReadingStatus,
+    statusOverride: ReadingStatus?,
     onClick: () -> Unit,
+    onSetReadingStatus: (ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BookCover(book = book, modifier = Modifier.size(width = 44.dp, height = 62.dp))
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = book.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = book.author,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            BookMetadata(book = book)
-        }
-        if (book.progressPercent in 1..99) {
-            Text(
-                text = "${book.progressPercent}%",
-                style = MaterialTheme.typography.labelMedium,
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onLongClickLabel = stringResource(R.string.library_reading_status_change),
+                    onLongClick = { menuExpanded = true },
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookCover(book = book, modifier = Modifier.size(width = 44.dp, height = 62.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = book.author,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BookMetadata(book = book)
+            }
+            // The badge joins the existing trailing percentage instead of becoming a row of its own: the
+            // list is wide, and a 44dp cover cannot carry a chip the way the grid's 140dp one could.
+            Column(
                 modifier = Modifier.padding(start = 8.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (book.progressPercent in 1..99) {
+                    Text(
+                        text = "${book.progressPercent}%",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                ReadingStatusBadge(status = status)
+            }
+        }
+        BookStatusMenu(
+            expanded = menuExpanded,
+            currentOverride = statusOverride,
+            onDismissRequest = { menuExpanded = false },
+            onStatusSelected = onSetReadingStatus,
+        )
+    }
+}
+
+/**
+ * The status chip every card shows (S9): a small label, distinct from the format badge next to it.
+ *
+ * It renders the *effective* status, not the stored one: a book at 40% marked "finished" by hand has
+ * to read "Finished", and a book with no override at all reads whatever the progress says.
+ */
+@Composable
+private fun ReadingStatusBadge(
+    status: ReadingStatus,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = readingStatusLabel(status),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * The long-press menu: the three statuses plus "Auto", in that order (S9).
+ *
+ * "Auto" is a real choice, not a reset button hidden at the bottom: it is what every book starts with and
+ * what the user returns to when they no longer want to override the progress. It is therefore listed last
+ * and checked like the others. The check mark shows the *stored* choice, so a book that is derived as
+ * "reading" shows Auto as current — which is the truth about what is stored.
+ */
+@Composable
+private fun BookStatusMenu(
+    expanded: Boolean,
+    currentOverride: ReadingStatus?,
+    onDismissRequest: () -> Unit,
+    onStatusSelected: (ReadingStatus?) -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
+        ReadingStatus.entries.forEach { status ->
+            DropdownMenuItem(
+                text = { Text(readingStatusLabel(status)) },
+                onClick = {
+                    onStatusSelected(status)
+                    onDismissRequest()
+                },
+                trailingIcon = if (currentOverride == status) {
+                    { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
             )
         }
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.library_reading_status_auto)) },
+            onClick = {
+                // null = clear the column, so the derived status applies again.
+                onStatusSelected(null)
+                onDismissRequest()
+            },
+            trailingIcon = if (currentOverride == null) {
+                { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+            } else {
+                null
+            },
+        )
+    }
+}
+
+/** The user-visible name of [status]: the enum names are the stored format, not the UI copy. */
+@Composable
+private fun readingStatusLabel(status: ReadingStatus): String = stringResource(
+    when (status) {
+        ReadingStatus.TO_READ -> R.string.library_reading_status_to_read
+        ReadingStatus.READING -> R.string.library_reading_status_reading
+        ReadingStatus.FINISHED -> R.string.library_reading_status_finished
+    },
+)
+
+/**
+ * The write path for the status menu (S9), resolved from the process-wide graph.
+ *
+ * WHY here and not through the navigation call site like the folder picker: the library screen is built
+ * from a state snapshot, and the only caller that could hand it a callback is the navigation graph —
+ * which M6/T9 deliberately leaves untouched. Resolving the container is the same lookup
+ * `EreaderNavHost` performs one level up and the same one the EPUB reader does for its own writes, so
+ * there is still exactly one [BookRepository] (one write queue) in the process.
+ *
+ * The cast is safe-by-construction in the app and a no-op elsewhere (a `@Preview` has no application
+ * graph): a preview that shows the cards must not crash while rendering them.
+ */
+@Composable
+private fun rememberReadingStatusWriter(): (Book, ReadingStatus?) -> Unit {
+    val context = LocalContext.current
+    return remember(context.applicationContext) {
+        val repository =
+            (context.applicationContext as? EreaderApplication)?.appContainer?.bookRepository
+        { book: Book, status: ReadingStatus? -> repository?.setReadingStatus(book.id, status) }
     }
 }
 

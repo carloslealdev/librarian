@@ -1,6 +1,7 @@
 package dev.carlos.ereader.ui.library
 
 import dev.carlos.ereader.data.MockBooks
+import dev.carlos.ereader.data.ReadingStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,5 +59,30 @@ class LibraryUiStateTest {
         val state = LibraryUiState()
 
         assertFalse(state.hasFolder)
+    }
+
+    @Test
+    fun `the card status is the stored override when there is one`() {
+        // M6/T9, S9: the card shows the *effective* status, so a manual choice has to reach the label
+        // even when it contradicts the progress (this book is 42% read and therefore "reading").
+        val book = MockBooks.books.first()
+        val state = LibraryUiState(
+            books = listOf(book),
+            readingStatusOverrides = mapOf(book.id to ReadingStatus.FINISHED),
+        )
+
+        assertEquals(ReadingStatus.FINISHED, state.readingStatusOf(book))
+    }
+
+    @Test
+    fun `the card status falls back to the derivation without an override`() {
+        val state = LibraryUiState(books = MockBooks.books)
+        val finished = MockBooks.books.first { it.progressPercent >= 95 }
+        val neverOpened = MockBooks.books.first { it.lastOpenedEpochDay == null }
+
+        // No override anywhere: the hybrid rule derives the label, which is what "auto" means.
+        assertEquals(ReadingStatus.FINISHED, state.readingStatusOf(finished))
+        assertEquals(ReadingStatus.TO_READ, state.readingStatusOf(neverOpened))
+        assertEquals(ReadingStatus.READING, state.readingStatusOf(MockBooks.books.first()))
     }
 }

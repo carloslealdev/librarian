@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.FolderPreferences
+import dev.carlos.ereader.data.ReadingStatus
+import dev.carlos.ereader.data.ReadingStatusRules
 import dev.carlos.ereader.model.Book
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +32,29 @@ data class LibraryUiState(
     /** False until the user grants a folder via SAF (S1); drives the empty state. */
     val hasFolder: Boolean = false,
     val isScanning: Boolean = false,
+    /**
+     * The stored reading-status overrides, keyed by book id (M6/T9, S9/R9).
+     *
+     * An absent id means "auto" — the card then shows the derived status. Raw column values never reach
+     * this map: the repository parses them with the same rule the label uses, so an unknown value cannot
+     * become a fourth status here.
+     */
+    val readingStatusOverrides: Map<String, ReadingStatus> = emptyMap(),
 ) {
     val hasBooks: Boolean get() = books.isNotEmpty()
+
+    /**
+     * The status the card shows for [book] (M6/T9, S9): the stored override, else the derivation.
+     *
+     * Lives on the state because it is a read of two fields together ([readingStatusOverrides] and the
+     * book's own reading history) and because the card must never resolve the rule itself — one rule, one
+     * answer, which is also what the R7 filter (S7/T7) will call.
+     */
+    fun readingStatusOf(book: Book): ReadingStatus = ReadingStatusRules.effective(
+        override = readingStatusOverrides[book.id],
+        progressPercent = book.progressPercent,
+        lastOpenedEpochDay = book.lastOpenedEpochDay,
+    )
 
     /**
      * Entry point for PRD R4 "Continue reading": the supported, unfinished book
@@ -66,6 +89,13 @@ class LibraryViewModel(
         viewModelScope.launch {
             repository.scanWarnings.collect { warnings ->
                 _uiState.update { it.copy(warnings = warnings) }
+            }
+        }
+        viewModelScope.launch {
+            // M6/T9, S9: the reading-status overrides arrive on their own stream, so a status change (or a
+            // rescan preserving one) re-renders the cards without re-reading the whole library row.
+            repository.readingStatusOverrides.collect { overrides ->
+                _uiState.update { it.copy(readingStatusOverrides = overrides) }
             }
         }
         viewModelScope.launch {

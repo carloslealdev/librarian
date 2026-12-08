@@ -5,6 +5,16 @@
     <string name="switch_to_grid">Switch to grid layout</string>
     <string name="continue_reading">Continue reading</string>
     <string name="empty_library">No books yet. Your library will appear here.</string>
+    <!-- Reading status (M6/T9, S9/R9 "Reading status: to-read / reading / finished"). A hybrid status:
+         the label shows the effective one (a manual choice wins, otherwise it is derived from the
+         progress), and the long-press menu offers the three statuses plus "Auto", which clears the
+         manual choice so the derivation applies again. "Auto" is named after what the user gets rather
+         than after the column it nulls. The last key is the TalkBack label of the long press. -->
+    <string name="library_reading_status_to_read">To read</string>
+    <string name="library_reading_status_reading">Reading</string>
+    <string name="library_reading_status_finished">Finished</string>
+    <string name="library_reading_status_auto">Auto</string>
+    <string name="library_reading_status_change">Change reading status</string>
     <string name="reader_unknown_book">Reader</string>
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
