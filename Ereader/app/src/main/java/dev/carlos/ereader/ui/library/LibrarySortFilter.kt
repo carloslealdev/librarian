@@ -63,19 +63,29 @@ data class LibraryFilters(
 private fun <T> Set<T>.toggled(value: T): Set<T> = if (value in this) this - value else this + value
 
 /**
- * The library the screen renders: filtered, then sorted.
+ * The library the screen renders: searched, filtered, then sorted.
  *
  * WHY this is a single function on the state and not two steps at the call site: the grid and the list
  * layout both render this list, and "sorted here but not there", or a filter applied to one layout only,
  * produces two different libraries on one screen. `LibrarySortFilterContractTest` pins the single call
  * site, so the rule cannot be duplicated.
  *
+ * [query] is the library search (M6/T8, S8/R8) and composes with the R7 chips by **AND**: a book has to
+ * pass the search and the format/status chips, and the survivors are sorted by [sort]. It joins this one
+ * pipeline instead of scanning on its own — a second pass would be a second answer about what the library
+ * shows. The default is the empty query, which matches everything, so every caller that only cares about
+ * the order and the chips keeps meaning exactly what it meant before search existed.
+ *
  * WHY it reads [LibraryUiState.readingStatusOf]: that is the S9 resolution T9 shipped (the card's label
  * uses the same call), which keeps the threshold in exactly one place — `ReadingStatusRules`.
  */
-fun LibraryUiState.visibleBooks(sort: LibrarySort, filters: LibraryFilters): List<Book> =
+fun LibraryUiState.visibleBooks(
+    sort: LibrarySort,
+    filters: LibraryFilters,
+    query: String = "",
+): List<Book> =
     books
-        .filter { filters.matches(it, readingStatusOf(it)) }
+        .filter { it.matchesSearchQuery(query) && filters.matches(it, readingStatusOf(it)) }
         .sortedWith(sort.comparator())
 
 /**

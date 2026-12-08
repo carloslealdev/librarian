@@ -158,10 +158,14 @@ class LibrarySortFilterContractTest {
         // thing that makes a long-press status change repaint the FILTERED list. Dropping
         // `readingStatusOverrides` from them would keep a stale, wrong list on screen while the card
         // itself already shows the new status — a bug no other test can see.
+        //
+        // M6/T8 (S8) extended the query with the library search, so the needle grew a fifth key: the
+        // keys are still pinned as one exact list instead of one assertion per key, because a list that
+        // is only asserted piecewise cannot notice a key the memo silently gained or lost.
         val screen = source("LibraryScreen.kt")
         assertTrue(
-            "the visible list must be keyed on books, status overrides, sort and filters",
-            screen.contains("remember(uiState.books, uiState.readingStatusOverrides, sort, filters)"),
+            "the visible list must be keyed on books, status overrides, sort, filters and the search query",
+            screen.contains("remember(uiState.books, uiState.readingStatusOverrides, sort, filters, query)"),
         )
     }
 }

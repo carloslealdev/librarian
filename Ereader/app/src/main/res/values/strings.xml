@@ -34,6 +34,17 @@
     <string name="library_filter_status">Status</string>
     <string name="library_filter_clear">Clear</string>
     <string name="library_filter_empty">No books match these filters.</string>
+    <!-- Library search (M6/T8, S8/R8 "Search by title/author in library"). The action's description names
+         what a tap does (search the library), the placeholder names what the field accepts, and the two
+         field-level buttons say what they empty: "clear" empties the text and leaves the user typing,
+         "close" puts the field away (and clears the text with it). The empty-state sentence belongs to
+         the search rather than to the chips, because with text in the field the search is what has to
+         give — reusing the filter sentence there would point the user at the wrong control. -->
+    <string name="library_search">Search library</string>
+    <string name="library_search_placeholder">Title or author</string>
+    <string name="library_search_clear">Clear search</string>
+    <string name="library_search_close">Close search</string>
+    <string name="library_search_empty">No books match your search.</string>
     <string name="reader_unknown_book">Reader</string>
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>

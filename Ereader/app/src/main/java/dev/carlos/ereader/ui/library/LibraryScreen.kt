@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,13 +28,18 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -48,8 +54,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,10 +67,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -86,6 +101,10 @@ import dev.carlos.ereader.ui.theme.EreaderTheme
  * M6/T7 (S7/R7) adds the sort & filter sheet: one top-bar action opens it, the choices are session state
  * (`rememberSaveable`, never DataStore), and the list both layouts render comes from the single
  * [LibraryUiState.visibleBooks] query.
+ *
+ * M6/T8 (S8/R8) adds the search: the bar's search action turns the title slot into an inline text field,
+ * the field is composed only while the search is up, and the typed query joins the same
+ * [LibraryUiState.visibleBooks] query as the R7 order and chips (search ∩ filters, then sorted).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,34 +126,77 @@ fun LibraryScreen(
     var filters by rememberSaveable(stateSaver = LibraryFiltersSaver) { mutableStateOf(LibraryFilters()) }
     // The sheet is composed only while this is true, so nothing sits over the library when it is closed.
     var sortFilterOpen by rememberSaveable { mutableStateOf(false) }
+    // The library search (M6/T8, S8/R8): one state for the whole screen — whether the field is up and what
+    // is typed. Session state for the same reason as the chips, plus one rule of its own: closing the
+    // search clears the query (see LibrarySearchState), so a hidden field cannot keep hiding books.
+    var search by rememberSaveable(stateSaver = LibrarySearchStateSaver) { mutableStateOf(LibrarySearchState()) }
+    val focusManager = LocalFocusManager.current
+    // Read once, outside the non-composable callbacks below: these are composable reads.
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Dismissing the search lowers the field, drops the keyboard and clears the query in one step.
+    val closeSearch: () -> Unit = {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        search = search.close()
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.library_title)) },
+                // The title slot is where the field lives while searching: the library's own title has no
+                // room to share with a text input, and an inline field on a 360dp phone only fits one of
+                // the two (the lesson of the EPUB top bar, S6/S20).
+                title = {
+                    if (search.isActive) {
+                        LibrarySearchField(
+                            query = search.query,
+                            onQueryChange = { search = search.onQueryChange(it) },
+                            onClear = { search = search.onQueryChange("") },
+                        )
+                    } else {
+                        Text(stringResource(R.string.library_title))
+                    }
+                },
                 actions = {
-                    // R7 (S7): the one way into the sort & filter sheet.
-                    IconButton(onClick = { sortFilterOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.FilterList,
-                            contentDescription = stringResource(R.string.library_sort_filter),
-                        )
-                    }
-                    IconButton(onClick = onRescan) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = stringResource(R.string.rescan),
-                        )
-                    }
-                    IconButton(onClick = onToggleLayout) {
-                        val showingGrid = uiState.layout == LibraryLayout.GRID
-                        Icon(
-                            imageVector = if (showingGrid) Icons.Filled.ViewList else Icons.Filled.GridView,
-                            contentDescription = stringResource(
-                                if (showingGrid) R.string.switch_to_list else R.string.switch_to_grid,
-                            ),
-                        )
+                    if (search.isActive) {
+                        // While the field is up the bar has exactly one job: close it (with the query).
+                        IconButton(onClick = closeSearch) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.library_search_close),
+                            )
+                        }
+                    } else {
+                        // R8 (S8): the one way into the search field.
+                        IconButton(onClick = { search = search.open() }) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = stringResource(R.string.library_search),
+                            )
+                        }
+                        // R7 (S7): the one way into the sort & filter sheet.
+                        IconButton(onClick = { sortFilterOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = stringResource(R.string.library_sort_filter),
+                            )
+                        }
+                        IconButton(onClick = onRescan) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.rescan),
+                            )
+                        }
+                        IconButton(onClick = onToggleLayout) {
+                            val showingGrid = uiState.layout == LibraryLayout.GRID
+                            Icon(
+                                imageVector = if (showingGrid) Icons.Filled.ViewList else Icons.Filled.GridView,
+                                contentDescription = stringResource(
+                                    if (showingGrid) R.string.switch_to_list else R.string.switch_to_grid,
+                                ),
+                            )
+                        }
                     }
                 },
             )
@@ -145,6 +207,7 @@ fun LibraryScreen(
                 uiState = uiState,
                 sort = sort,
                 filters = filters,
+                query = search.query,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
                 modifier = Modifier.padding(innerPadding),
@@ -172,20 +235,84 @@ fun LibraryScreen(
     }
 }
 
+/**
+ * The inline search field the library top bar becomes while searching (M6/T8, S8/R8).
+ *
+ * WHAT it does: filters as the user types — every keystroke reaches the state, and the one
+ * [LibraryUiState.visibleBooks] query re-runs — so there is nothing to submit and the IME's search key
+ * only dismisses the keyboard.
+ *
+ * WHY it takes the title slot and hides the other bar actions while it is up: a text field needs width to
+ * be usable, and on a 360dp phone (the most common Android width) a field sharing the bar with four
+ * actions leaves a slot too narrow to read what was typed. While the field is up the bar has one job —
+ * close it — and closing it brings the actions back.
+ *
+ * The two affordances are different on purpose: the trailing clear empties the field and leaves the user
+ * typing, while the bar's close (see the caller) lowers the field *and* clears the query. Both empty the
+ * library's filter, so no hidden text can keep books out of sight.
+ */
+@Composable
+private fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Focus (and so raise the keyboard) as soon as the field appears: opening the search and then having
+    // to tap the field is one tap of pure ceremony, and the keyboard is what the user came for.
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
+        singleLine = true,
+        placeholder = { Text(text = stringResource(R.string.library_search_placeholder)) },
+        trailingIcon = {
+            // A real button instead of holding backspace until the field is empty: clearing is the way
+            // back to the whole library.
+            if (query.isNotEmpty()) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        imageVector = Icons.Filled.Clear,
+                        contentDescription = stringResource(R.string.library_search_clear),
+                    )
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // The list filters while typing, so the IME key has nothing left to trigger: it hides the keyboard
+        // and lets the user look at the results.
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        // A field in an app bar, not a form: its own container would read as a floating box next to the
+        // title it replaced.
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+        ),
+    )
+}
+
 @Composable
 private fun LibraryContent(
     uiState: LibraryUiState,
     sort: LibrarySort,
     filters: LibraryFilters,
+    query: String,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // THE one place the library is filtered and sorted (S7): both layouts render this list, so neither
-    // can show a different library than the other. Keyed on its inputs so a recomposition that changes
-    // none of them does not re-sort a 1,000-book library.
-    val visibleBooks = remember(uiState.books, uiState.readingStatusOverrides, sort, filters) {
-        uiState.visibleBooks(sort, filters)
+    // THE one place the library is searched, filtered and sorted (S7/S8): both layouts render this list,
+    // so neither can show a different library than the other. Keyed on its inputs so a recomposition that
+    // changes none of them does not re-sort a 1,000-book library — and the query is one of those inputs,
+    // or typing would never repaint the list.
+    val visibleBooks = remember(uiState.books, uiState.readingStatusOverrides, sort, filters, query) {
+        uiState.visibleBooks(sort, filters, query)
     }
     Column(modifier = modifier.fillMaxSize()) {
         if (uiState.isScanning) {
@@ -198,15 +325,22 @@ private fun LibraryContent(
             EmptyLibrary(modifier = Modifier.fillMaxSize())
             return@Column
         }
-        // The chips can exclude every book (a PDF-only library filtered to EPUB): say so instead of
-        // showing an empty screen, which would read as a broken library.
+        // The chips can exclude every book (a PDF-only library filtered to EPUB), and so can a search: say
+        // so instead of showing an empty screen, which would read as a broken library.
         if (visibleBooks.isEmpty()) {
-            NoMatchingBooks(modifier = Modifier.fillMaxSize())
+            NoMatchingBooks(
+                // With a query typed, the search is the narrowing the user just made, so it owns the
+                // sentence; blaming the chips when the search excluded everything would send them to the
+                // wrong control.
+                messageRes = if (query.isNotBlank()) R.string.library_search_empty else R.string.library_filter_empty,
+                modifier = Modifier.fillMaxSize(),
+            )
             return@Column
         }
         // The entry point is NOT part of the grid/list R7 orders: it answers "where was I?", which is a
         // single most-recent answer by definition (S9's status rule decides it), so re-sorting it by title
-        // or hiding it behind a format chip would remove the one thing it is for.
+        // or hiding it behind a format chip would remove the one thing it is for. The library search (S8)
+        // leaves it alone for the same reason: it is a fixed entry point, not a row of the result list.
         uiState.continueReading?.let { book ->
             ContinueReadingCard(book = book, onClick = { onBookClick(book) })
             HorizontalDivider()
@@ -690,14 +824,16 @@ private fun WarningBanner(
 }
 
 /**
- * Nothing survives the chips (S7): the library has books, but not one matches the selection.
+ * Nothing survives the chips or the search (S7/S8): the library has books, but not one matches.
  *
- * WHY its own state instead of reusing [EmptyLibrary]: "no books yet" and "no books match these filters"
- * call for different actions from the user — one is a folder to grant, the other a chip to clear — and a
- * single message would send them looking for a missing folder that is right there.
+ * WHY its own state instead of reusing [EmptyLibrary]: "no books yet" and "no books match" call for
+ * different actions from the user — one is a folder to grant, the other a chip to clear or a query to
+ * shorten — and a single message would send them looking for a missing folder that is right there.
+ * Which of the two sentences is shown is the caller's choice: with text in the search field, the search
+ * is what has to give.
  */
 @Composable
-private fun NoMatchingBooks(modifier: Modifier = Modifier) {
+private fun NoMatchingBooks(@StringRes messageRes: Int, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -711,7 +847,7 @@ private fun NoMatchingBooks(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.library_filter_empty),
+            text = stringResource(messageRes),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
