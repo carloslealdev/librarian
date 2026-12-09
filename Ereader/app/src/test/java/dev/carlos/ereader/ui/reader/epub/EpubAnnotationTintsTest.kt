@@ -59,4 +59,14 @@ class EpubAnnotationTintsTest {
             rgb(EpubAnnotationTints.NOTE),
         )
     }
+
+    @Test
+    fun `the palette values are pinned so a constant swap cannot pass unnoticed`() {
+        // of() returns these same constants, so every other test in this class stays green when the two
+        // values are swapped: pin the literals (S10's two looks are these exact ARGB values).
+        assertEquals(0x66FFC107, EpubAnnotationTints.HIGHLIGHT)
+        assertEquals(0x664FC3F7, EpubAnnotationTints.NOTE)
+        assertEquals(0x66FFC107, EpubAnnotationTints.of(note = null))
+        assertEquals(0x664FC3F7, EpubAnnotationTints.of(note = "the worm"))
+    }
 }

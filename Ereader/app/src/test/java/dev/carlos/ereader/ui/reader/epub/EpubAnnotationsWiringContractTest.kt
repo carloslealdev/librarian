@@ -262,4 +262,15 @@ class EpubAnnotationsWiringContractTest {
                 actionModeText.contains("R.string.epub_reader_selection_note"),
         )
     }
+
+    @Test
+    fun `copy reads the selection before the action mode finishes`() {
+        // Finishing the mode makes Chromium drop the selection; the read has to precede it or Copy is
+        // empty on a device. The first mode.finish() (navigator-null branch) is not this one.
+        val host = squashed(hostText)
+        val read = host.indexOf("navigator.currentSelection()")
+        assertTrue("the selection must be read", read >= 0)
+        val finish = host.indexOf("mode.finish()", read)
+        assertTrue("the mode must be finished after the read", finish > read)
+    }
 }

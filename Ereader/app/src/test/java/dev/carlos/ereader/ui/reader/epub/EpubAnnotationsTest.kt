@@ -197,6 +197,18 @@ class EpubAnnotationsTest {
         detail = null,
     )
 
+    @Test
+    fun `entries stores a blank note as no note`() {
+        // The layer that feeds the decorations: label, detail and tint each treat blank as "no note"
+        // independently, so entry.note must agree — otherwise the row and its tint disagree.
+        val entries = EpubAnnotations.entries(
+            listOf(row(id = 1, note = "   "), row(id = 2, note = "the worm")),
+        ) { true }
+
+        assertNull(entries.first { it.id == 1L }.note)
+        assertEquals("the worm", entries.first { it.id == 2L }.note)
+    }
+
     private fun row(
         id: Long,
         locator: String = "{\"href\":\"ch1.xhtml\"}",
