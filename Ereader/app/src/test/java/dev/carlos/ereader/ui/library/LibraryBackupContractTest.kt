@@ -2,6 +2,7 @@ package dev.carlos.ereader.ui.library
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -207,5 +208,58 @@ class LibraryBackupContractTest {
                 ui.contains("R.string.$key") || ui.contains("R.plurals.$key"),
             )
         }
+    }
+
+    @Test
+    fun `the replace-all DAO function keeps its Transaction annotation`() {
+        // Verifier advisory A1 (T11): removing `@Transaction` from `replaceAllReadingData` left the whole
+        // suite GREEN, because every test drives the function body directly (the fake and the real-SQLite
+        // probe each wrap their own transaction). Without it the reset, the two wipes and the load are
+        // separate implicit transactions, so a failure half-way leaves the user's reading data wiped with
+        // nothing loaded — exactly the half-applied restore S11 rule 3 forbids. The annotation is the
+        // guarantee, so it is pinned literally, on the function it protects.
+        val dao = source("data/local/BackupRestoreDao.kt").replace("\r\n", "\n")
+
+        assertTrue(
+            "@Transaction must sit directly on replaceAllReadingData",
+            dao.contains("@Transaction\n    open suspend fun replaceAllReadingData"),
+        )
+        assertEquals("the replace-all is declared once", 1, dao.count("open suspend fun replaceAllReadingData"))
+        assertEquals("one transaction annotation", 1, dao.count("@Transaction"))
+    }
+
+    @Test
+    fun `the Rejected branch of the restore flow can never build a prompt`() {
+        // Verifier advisory A2 (T11): making the `Rejected` branch also set a prompt left every test GREEN,
+        // because the other needles only require the branch to exist. A prompt is what composes the
+        // confirmation dialog and what `onConfirm` executes, so a rejected file that sets one is a wipe no
+        // plan ever justified — the one thing S11 states absolutely ("rejected WITHOUT touching stored
+        // data"). Two pins, because a branch body and the number of prompt constructions fail differently.
+        val controller = source("ui/library/LibraryBackup.kt").replace("\r\n", "\n")
+
+        // The branch is bounded by the marker and by the `return` that closes the composable, so a
+        // multi-line branch body (braces around an assignment) cannot slip past the needle the way a
+        // first-line-only check would let it.
+        assertEquals("one rejected branch", 1, controller.count("is RestorePreview.Rejected ->"))
+        val rejectedBranch = controller
+            .substringAfter("is RestorePreview.Rejected ->")
+            .substringBefore("return LibraryBackupActions(")
+        assertTrue("the rejected branch must be bounded", rejectedBranch.isNotEmpty())
+        assertFalse(
+            "a rejected file must never build a prompt: <$rejectedBranch>",
+            rejectedBranch.contains("prompt"),
+        )
+        assertTrue(
+            "a rejected file reports its reason instead",
+            rejectedBranch.contains("LibraryBackupMessage.Rejected"),
+        )
+        // The prompt has exactly one origin: the READY branch. (The type name itself appears twice — the
+        // class declaration and that one construction — so the pin is on the assignment, which is what a
+        // second origin would have to change.)
+        assertEquals(
+            "only a decoded backup may become a prompt",
+            1,
+            controller.count("prompt = LibraryBackupPrompt("),
+        )
     }
 }
