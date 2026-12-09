@@ -56,6 +56,13 @@ class AppContainer(context: Context) {
      */
     val readerPreferences: ReaderPreferences = ReaderPreferences(appContext)
 
+    /**
+     * The app-wide colour mode (M6/T12, spec S19): one store, read at the root and written by the Settings
+     * picker. Kept out of [readerPreferences] on purpose — the app theme and the page theme are independent
+     * layers (see [ThemeMode] and [ReaderSettings]).
+     */
+    val appThemePreferences: AppThemePreferences = AppThemePreferences(appContext)
+
     /** Room + scanner: the library data the screens observe (S2, S5). */
     val bookRepository: BookRepository = BookRepository(
         bookDao = database.bookDao(),

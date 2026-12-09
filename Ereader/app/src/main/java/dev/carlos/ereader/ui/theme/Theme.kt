@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import dev.carlos.ereader.data.ThemeMode
 
 private val DarkColorScheme = darkColorScheme(
     primary = Purple80,
@@ -35,11 +36,17 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun EreaderTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    // S19: SYSTEM follows the device flag; LIGHT and DARK force their scheme regardless of it. The rule
+    // lives in ThemeResolution.kt (pure, JVM-tested), not here: this composable can only be seen on a device.
+    // WHAT it deliberately does not paint: the book. R14's page theme (day / sepia / night) is applied by
+    // Readium inside the rendition and stays an independent inner layer, so this wrapper never reaches the
+    // reader's text.
+    val darkTheme = themeMode.resolveDarkTheme(isSystemInDarkTheme())
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
