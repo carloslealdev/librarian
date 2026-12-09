@@ -4,6 +4,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +52,8 @@ import dev.carlos.ereader.data.local.AnnotationEntity
  * @param annotations already ordered newest-first (see [EpubAnnotations.newestFirst]).
  * @param onAnnotationSelected a row was tapped: the caller navigates and closes the sheet.
  * @param onDeleteAnnotation a row was removed (long press or the delete button).
+ * @param onShareAnnotations the share button in the header was tapped: the caller builds the export
+ * text with [EpubAnnotationExport.shareText] and hands it to the platform chooser (S10 export).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +61,7 @@ internal fun EpubAnnotationsSheet(
     annotations: List<EpubAnnotationEntry>,
     onAnnotationSelected: (EpubAnnotationEntry) -> Unit,
     onDeleteAnnotation: (Long) -> Unit,
+    onShareAnnotations: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismissRequest) {
@@ -69,11 +74,25 @@ internal fun EpubAnnotationsSheet(
                 .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.epub_reader_annotations_title),
-                style = MaterialTheme.typography.titleLarge,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 8.dp),
-            )
+            ) {
+                Text(
+                    text = stringResource(R.string.epub_reader_annotations_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onShareAnnotations,
+                    enabled = annotations.isNotEmpty(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = stringResource(R.string.epub_reader_annotations_share),
+                    )
+                }
+            }
 
             HorizontalDivider()
 

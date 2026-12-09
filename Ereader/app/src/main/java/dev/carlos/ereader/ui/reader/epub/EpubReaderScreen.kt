@@ -527,6 +527,9 @@ fun EpubReaderScreen(
     // delete that goes straight through the repository) — and, like every sheet here, composed only while
     // it is open.
     if (annotationsSheetOpen) {
+        val exportContext = LocalContext.current
+        val exportTitle = book?.title ?: stringResource(R.string.reader_unknown_book)
+        val exportNoteLabel = stringResource(R.string.epub_reader_annotations_export_note)
         EpubAnnotationsSheet(
             annotations = annotationEntries,
             onAnnotationSelected = { entry ->
@@ -535,6 +538,18 @@ fun EpubReaderScreen(
                 annotationsSheetOpen = false
             },
             onDeleteAnnotation = { id -> repository.deleteAnnotation(id) },
+            onShareAnnotations = {
+                // The text is built at click time: the list can change while the sheet is open.
+                shareAnnotationExport(
+                    context = exportContext,
+                    title = exportTitle,
+                    text = EpubAnnotationExport.shareText(
+                        bookTitle = exportTitle,
+                        entries = annotationEntries,
+                        noteLabel = exportNoteLabel,
+                    ),
+                )
+            },
             onDismissRequest = { annotationsSheetOpen = false },
         )
     }
