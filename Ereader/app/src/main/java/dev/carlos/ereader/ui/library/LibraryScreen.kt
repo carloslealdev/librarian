@@ -38,9 +38,9 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -54,8 +54,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -65,7 +63,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,7 +90,6 @@ import dev.carlos.ereader.data.ReadingStatus
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.BookFormat
 import dev.carlos.ereader.ui.theme.EreaderTheme
-import kotlinx.coroutines.launch
 
 /**
  * Library screen (PRD R2/R3/R4/R6): covers in grid or list layout, book metadata,
@@ -111,11 +107,16 @@ import kotlinx.coroutines.launch
  * the field is composed only while the search is up, and the typed query joins the same
  * [LibraryUiState.visibleBooks] query as the R7 order and chips (search ∩ filters, then sorted).
  *
- * M6/T11 (S11/R29) adds backup/restore: the bar's new ⋮ menu holds one entry that opens the "Backup /
+ * M6/T11 (S11/R29) added backup/restore: the bar's ⋮ menu held one entry that opened the "Backup /
  * restore" sheet, whose two actions are SAF export/import of the reading data. The restore is a
  * replace-all (the user's decision: "Reemplazo total"), so the picked file is decoded and planned first and
  * only the confirmation dialog can start the transaction; the outcome (restored/skipped, or the reason the
  * file was refused) arrives as a snackbar.
+ *
+ * M6/T12 (S19) moved that entry: the bar's ⋮ menu existed only to host it, so a Settings gear took the slot
+ * and the backup section (sheet, dialog, SAF actions) lives in `ui/settings/SettingsScreen.kt` unchanged
+ * (S11 rule 5 always planned that migration). The library keeps no backup wiring at all — a second entry
+ * point would be a second place to keep the replace-all promise.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,6 +126,9 @@ fun LibraryScreen(
     onBookClick: (Book) -> Unit,
     onFolderGranted: (Uri) -> Unit,
     onRescan: () -> Unit,
+    // S19: the one way into the Settings screen. The library does not open it itself: navigation belongs to
+    // the graph, exactly as it does for a book tap.
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // The write side of the status menu, resolved once for the whole screen (see the helper below).
@@ -141,18 +145,6 @@ fun LibraryScreen(
     // is typed. Session state for the same reason as the chips, plus one rule of its own: closing the
     // search clears the query (see LibrarySearchState), so a hidden field cannot keep hiding books.
     var search by rememberSaveable(stateSaver = LibrarySearchStateSaver) { mutableStateOf(LibrarySearchState()) }
-    // The ⋮ menu and the backup sheet (M6/T11, S11 rule 5): session state, like the sort & filter sheet's —
-    // a rotation with a sheet open simply closes it, and nothing about either is a preference.
-    var moreOpen by remember { mutableStateOf(false) }
-    var backupSheetOpen by remember { mutableStateOf(false) }
-    // One snackbar host for the screen: the backup flow reports an export, a rejection or a restore summary
-    // here, because a transient message is the right weight for "nothing was changed".
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val backup = rememberLibraryBackup(
-        onMessage = { message -> scope.launch { snackbarHostState.showSnackbar(message.text(context)) } },
-    )
     val focusManager = LocalFocusManager.current
     // Read once, outside the non-composable callbacks below: these are composable reads.
     val keyboard = LocalSoftwareKeyboardController.current
@@ -165,7 +157,6 @@ fun LibraryScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 // The title slot is where the field lives while searching: the library's own title has no
@@ -221,25 +212,14 @@ fun LibraryScreen(
                                 ),
                             )
                         }
-                        // S11 rule 5: the ⋮ overflow. It holds the backup entry today and is where the
-                        // library's less-frequent actions land from now on (the editor pattern of the EPUB
-                        // top bar, S20), so a future action costs one row instead of another 48dp slot.
-                        Box {
-                            IconButton(onClick = { moreOpen = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.library_more_options),
-                                )
-                            }
-                            DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_backup)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        backupSheetOpen = true
-                                    },
-                                )
-                            }
+                        // S19 (entry point decided at T12 start): a Settings gear REPLACED the T11 ⋮
+                        // overflow menu, because that menu existed only to host the backup entry, which
+                        // now lives in the Settings screen (S11 rule 5). One slot, one destination.
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = stringResource(R.string.library_settings),
+                            )
                         }
                     }
                 },
@@ -278,31 +258,8 @@ fun LibraryScreen(
         )
     }
 
-    // S11 rules 3-5: the sheet is composed only while it is open, and it closes itself before a picker opens
-    // (a SAF picker over an open sheet would leave the sheet to come back into view over the file dialog).
-    if (backupSheetOpen) {
-        LibraryBackupSheet(
-            onExport = {
-                backupSheetOpen = false
-                backup.onExport()
-            },
-            onRestore = {
-                backupSheetOpen = false
-                backup.onRestore()
-            },
-            onDismissRequest = { backupSheetOpen = false },
-        )
-    }
-
-    // The confirmation appears only for a previewed, decoded backup: a refused file has no plan, so it can
-    // never raise a dialog that offers to wipe anything (S11 rule 2).
-    backup.prompt?.let { prompt ->
-        LibraryBackupRestoreDialog(
-            prompt = prompt,
-            onConfirm = backup.onConfirm,
-            onDismissRequest = backup.onDismiss,
-        )
-    }
+    // The backup sheet, its confirmation dialog and its SAF flow moved to the Settings screen in M6/T12
+    // (S19, S11 rule 5): the library composes none of them, so nothing here can restore anything.
 }
 
 /**
@@ -960,6 +917,7 @@ private fun LibraryScreenGridPreview() {
             onBookClick = {},
             onFolderGranted = {},
             onRescan = {},
+            onOpenSettings = {},
         )
     }
 }

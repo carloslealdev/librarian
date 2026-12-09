@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Tripwires for how the library screen wires the backup/restore entry point (M6/T11, S11 rules 4 and 5).
+ * Tripwires for how the backup/restore entry point is wired (M6/T11, S11 rules 4 and 5).
  *
  * WHAT is pinned: the rules are JVM-tested — the file format in `BackupJsonTest`, the replace-all
  * decision in `ReadingRestorePlannerTest`, the statement order in `ReadingBackupServiceTest` and the SQL
@@ -16,6 +16,14 @@ import org.junit.Test
  * open backup flows, or the destructive statements could be restated somewhere else. Compose UI tests need
  * a device, so the wiring is pinned from the source text, the same way `LibrarySortFilterContractTest`
  * pins the sort & filter sheet.
+ *
+ * M6/T12 (S19) RELOCATED the surface these tripwires read, deliberately: the library's ⋮ overflow menu
+ * existed only to host the backup entry, and the T12 decision replaces it with a Settings gear whose screen
+ * hosts the entry. S11 rule 5 itself scheduled this ("it migrates into the Settings screen when T12 creates
+ * it"), so the first test below is the old "the library top bar has one overflow menu holding the backup
+ * entry" rewritten — same strength, new home — and the sheet/dialog assertions read `SettingsScreen.kt`
+ * instead of `LibraryScreen.kt`. Every claim the old tests made is still made; only the location changed.
+ * The precedent for rewriting a tripwire in the same change that invalidates it is the S20/T6b update.
  */
 class LibraryBackupContractTest {
 
@@ -36,23 +44,40 @@ class LibraryBackupContractTest {
     }
 
     @Test
-    fun `the library top bar has one overflow menu holding the backup entry`() {
-        val screen = source("ui/library/LibraryScreen.kt")
+    fun `the backup entry lives in Settings and nowhere else`() {
+        // REWRITTEN from "the library top bar has one overflow menu holding the backup entry" (M6/T11) by
+        // M6/T12 (S19): the ⋮ existed only to host this entry and was replaced by the Settings gear, and
+        // S11 rule 5 always intended the entry to migrate here. The claim is unchanged in strength — ONE
+        // entry point, ONE sheet — it just moved one screen along.
+        val library = source("ui/library/LibraryScreen.kt")
+        val settings = source("ui/settings/SettingsScreen.kt")
 
-        // S11 rule 5: "the entry point is a new ⋮ overflow menu in the LIBRARY top bar". One trigger and
-        // one entry: a second path into the backup flow would be a second place to keep consistent.
-        assertEquals("one overflow trigger", 1, screen.count("R.string.library_more_options)"))
-        assertEquals("one backup entry", 1, screen.count("R.string.library_backup)"))
-        assertTrue("the ⋮ menu is a Material3 dropdown", screen.contains("DropdownMenu("))
+        // The old bar entry is gone: no trigger, no dropdown, no backup row. (The reading-status long-press
+        // menu is a different dropdown and stays, so the pin is on the overflow's own state.)
+        assertFalse("the ⋮ trigger must be gone", library.contains("R.string.library_more_options"))
+        assertFalse("the overflow dropdown must be gone", library.contains("expanded = moreOpen"))
+        assertEquals("no backup row left in the bar", 0, library.count("R.string.library_backup)"))
+        assertEquals("the library must not open the sheet", 0, library.count("LibraryBackupSheet("))
+
+        // …and the entry lives in the Settings screen, exactly once.
+        assertEquals("one backup entry", 1, settings.count("R.string.library_backup)"))
+        assertEquals("one sheet invocation", 1, settings.count("LibraryBackupSheet("))
         assertTrue(
             "the entry opens the sheet",
-            screen.contains("onClick = {") && screen.contains("backupSheetOpen = true"),
+            settings.contains("clickable { backupSheetOpen = true }"),
+        )
+        // One sheet composable in the whole module, so "the same sheet" is a fact instead of a hope.
+        assertEquals(
+            "only the sheet file may declare the sheet",
+            1,
+            mainSources().filterValues { it.contains("internal fun LibraryBackupSheet(") }.size,
         )
     }
 
     @Test
     fun `the backup sheet holds exactly the two actions and opens only while it is up`() {
-        val screen = source("ui/library/LibraryScreen.kt")
+        // Read from Settings since M6/T12 moved the surface (see the class KDoc).
+        val screen = source("ui/settings/SettingsScreen.kt")
         val sheet = source("ui/library/LibraryBackupSheet.kt")
 
         assertTrue("the export action is in the sheet", sheet.contains("R.string.library_backup_export"))
@@ -72,7 +97,8 @@ class LibraryBackupContractTest {
 
     @Test
     fun `the confirmation dialog shows the plan counts and is the only way into the write`() {
-        val screen = source("ui/library/LibraryScreen.kt")
+        // Read from Settings since M6/T12 moved the surface (see the class KDoc).
+        val screen = source("ui/settings/SettingsScreen.kt")
         val sheet = source("ui/library/LibraryBackupSheet.kt")
         val controller = source("ui/library/LibraryBackup.kt")
 
@@ -167,7 +193,6 @@ class LibraryBackupContractTest {
         assertTrue("strings.xml not found", strings.exists())
         val xml = strings.readText()
         val keys = setOf(
-            "library_more_options",
             "library_backup",
             "library_backup_title",
             "library_backup_export_explanation",
@@ -200,8 +225,9 @@ class LibraryBackupContractTest {
         }
         // …and the UI really reads them (a key defined but never referenced is the other half of the same
         // bug: a screen that silently prints nothing).
+        // The backup copy is read from the Settings screen since M6/T12 moved the entry point there.
         val ui = source("ui/library/LibraryBackup.kt") + source("ui/library/LibraryBackupSheet.kt") +
-            source("ui/library/LibraryScreen.kt")
+            source("ui/settings/SettingsScreen.kt")
         (keys + plurals).forEach { key ->
             assertTrue(
                 "the backup UI never reads $key",

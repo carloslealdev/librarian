@@ -15,12 +15,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.carlos.ereader.EreaderApplication
 import dev.carlos.ereader.data.FolderPreferences
+import dev.carlos.ereader.data.ThemeMode
 import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
 import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
 import dev.carlos.ereader.ui.reader.epub.EpubReaderScreen
 import dev.carlos.ereader.ui.reader.rememberBookSnapshot
+import dev.carlos.ereader.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
 /** Route table. Keeping it in one object prevents stringly-typed drift between call sites. */
@@ -28,6 +30,9 @@ object Routes {
     const val LIBRARY = "library"
     const val READER = "reader/{bookId}"
     const val ARG_BOOK_ID = "bookId"
+
+    /** The one settings surface (M6/T12, S19): app theme today, About/licenses (T17) later. */
+    const val SETTINGS = "settings"
 
     fun reader(bookId: String) = "reader/$bookId"
 }
@@ -72,6 +77,22 @@ fun EreaderNavHost() {
                     }
                 },
                 onRescan = libraryViewModel::onRescan,
+                // M6/T12 (S19): the gear in the library bar opens the Settings screen.
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+            )
+        }
+        composable(Routes.SETTINGS) {
+            // M6/T12 (S19): the Settings screen reads the SAME stored mode the root paints with and writes
+            // it through the one setter in the graph, so the checked row and the painted theme cannot
+            // disagree. The write is a DataStore edit, so it runs off the composition in this scope.
+            val themeMode by app.appContainer.appThemePreferences.themeMode
+                .collectAsState(initial = ThemeMode.DEFAULT)
+            SettingsScreen(
+                themeMode = themeMode,
+                onThemeModeChange = { mode ->
+                    scope.launch { app.appContainer.appThemePreferences.setThemeMode(mode) }
+                },
+                onBack = { navController.popBackStack() },
             )
         }
         composable(
