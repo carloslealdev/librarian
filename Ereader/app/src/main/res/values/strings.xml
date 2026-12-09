@@ -45,6 +45,47 @@
     <string name="library_search_clear">Clear search</string>
     <string name="library_search_close">Close search</string>
     <string name="library_search_empty">No books match your search.</string>
+    <!-- Library backup & restore (M6/T11, S11/R29 "Backup/restore of reading data (export/import JSON)").
+         The feature lives where the reading data lives, not where the files live: one sheet, one action per
+         direction, and each action says what it does to the user's data — the two are easy to confuse and
+         only one of them is destructive. The restore dialog speaks in reading *records* (S11 rule 3: "how
+         many records get wiped and how many load"), so the numbers it shows are the plan's counts; the
+         plurals exist so "1 reading record" does not read like a machine translation. Every rejected-file
+         message names what happened and ends with the same reassuring fact, because the alternative — a
+         dialog offering to wipe data on the strength of an unreadable file — is exactly what S11 forbids. -->
+    <string name="library_more_options">More options</string>
+    <string name="library_backup">Backup / restore</string>
+    <string name="library_backup_title">Backup / restore</string>
+    <string name="library_backup_export_explanation">Save your reading progress, bookmarks and annotations to a JSON file.</string>
+    <string name="library_backup_export">Export backup</string>
+    <string name="library_backup_restore_explanation">Load a backup file. This replaces your current reading data.</string>
+    <string name="library_backup_restore">Restore backup</string>
+    <string name="library_backup_export_done">Backup exported.</string>
+    <string name="library_backup_export_failed">The backup could not be written. Nothing was changed.</string>
+    <string name="library_backup_read_failed">The backup file could not be read. Nothing was changed.</string>
+    <string name="library_backup_rejected_format">That file is not an e-reader backup. Nothing was changed.</string>
+    <string name="library_backup_rejected_version">This backup was made by a different version of the app. Nothing was changed.</string>
+    <string name="library_backup_rejected_malformed">This backup file is damaged and cannot be read. Nothing was changed.</string>
+    <string name="library_backup_restore_confirm_title">Replace your reading data?</string>
+    <string name="library_backup_restore_confirm_message">Restoring deletes your current reading data and loads exactly what the backup contains. Your book files are not touched.</string>
+    <string name="library_backup_restore_confirm">Replace</string>
+    <string name="library_backup_restore_cancel">Cancel</string>
+    <plurals name="library_backup_restore_wiped">
+        <item quantity="one">%1$d reading record will be wiped</item>
+        <item quantity="other">%1$d reading records will be wiped</item>
+    </plurals>
+    <plurals name="library_backup_restore_loaded">
+        <item quantity="one">%1$d reading record will be loaded</item>
+        <item quantity="other">%1$d reading records will be loaded</item>
+    </plurals>
+    <plurals name="library_backup_restore_skipped">
+        <item quantity="one">%1$d backup entry has no matching book and is skipped</item>
+        <item quantity="other">%1$d backup entries have no matching book and are skipped</item>
+    </plurals>
+    <plurals name="library_backup_restored">
+        <item quantity="one">%1$d reading record restored</item>
+        <item quantity="other">%1$d reading records restored</item>
+    </plurals>
     <string name="reader_unknown_book">Reader</string>
     <string name="reader_stub_message">The reader arrives in milestone M3 (PDF) and M4 (EPUB).</string>
     <string name="reader_progress_placeholder">Reading progress: %1$d%%</string>
