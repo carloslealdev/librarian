@@ -36,6 +36,15 @@ abstract class EreaderDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
 
     abstract fun annotationDao(): AnnotationDao
+
+    /**
+     * Backup and restore of the reading data (M6/T11, S11/R29).
+     *
+     * A DAO of its own because it is the one place that rewrites `books`, `bookmarks` and `annotations`
+     * together in a single replace-all transaction; no table, column or version changes with it (S11 reads and
+     * writes the existing v7 tables only).
+     */
+    abstract fun backupRestoreDao(): BackupRestoreDao
 }
 
 /**

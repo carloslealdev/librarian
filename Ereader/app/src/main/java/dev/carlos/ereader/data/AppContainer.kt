@@ -2,6 +2,7 @@ package dev.carlos.ereader.data
 
 import android.content.Context
 import androidx.room.Room
+import dev.carlos.ereader.data.backup.ReadingBackupService
 import dev.carlos.ereader.data.local.EreaderDatabase
 import dev.carlos.ereader.data.local.MIGRATION_1_2
 import dev.carlos.ereader.data.local.MIGRATION_2_3
@@ -62,4 +63,13 @@ class AppContainer(context: Context) {
         annotationDao = database.annotationDao(),
         scanner = libraryScanner,
     )
+
+    /**
+     * Backup and restore of the reading data (M6/T11, S11/R29).
+     *
+     * Part of the graph because it needs the DAOs only: the screens resolve it the same way they resolve the
+     * repository, and the SAF plumbing (picking and writing a file) stays in the library UI, where Android
+     * belongs.
+     */
+    val readingBackupService: ReadingBackupService = ReadingBackupService(database.backupRestoreDao())
 }
