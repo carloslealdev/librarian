@@ -143,6 +143,28 @@
     <string name="epub_reader_bookmarks_empty">No bookmarks yet. Use the bookmark button to save your place.</string>
     <string name="epub_reader_bookmark_delete">Delete bookmark</string>
     <string name="epub_reader_bookmark_untitled">Bookmark</string>
+    <!-- EPUB highlights and notes (M6/T10b, S10/R19 "Highlights + notes, exportable"). A "note" in this
+         reader is a highlight that also carries text, so the menu says "Note" (the action) while the
+         detail sheet distinguishes adding one from editing the one that is already there. The quote's
+         heading exists because a sheet with two paragraphs of body text needs to say which is which. -->
+    <string name="epub_reader_selection_copy">Copy</string>
+    <string name="epub_reader_selection_copied">Copied</string>
+    <string name="epub_reader_selection_highlight">Highlight</string>
+    <string name="epub_reader_selection_note">Note</string>
+    <string name="epub_reader_annotations">Annotations</string>
+    <string name="epub_reader_annotations_title">Annotations</string>
+    <string name="epub_reader_annotations_empty">No highlights yet. Select text in the book to add a highlight or a note.</string>
+    <string name="epub_reader_annotation_untitled">Highlight</string>
+    <string name="epub_reader_annotation_delete">Delete annotation</string>
+    <string name="epub_reader_annotation_details_title">Highlight</string>
+    <string name="epub_reader_annotation_note_label">Note</string>
+    <string name="epub_reader_annotation_add_note">Add note</string>
+    <string name="epub_reader_annotation_edit_note">Edit note</string>
+    <string name="epub_reader_note_title">Add a note</string>
+    <string name="epub_reader_note_edit_title">Edit note</string>
+    <string name="epub_reader_note_placeholder">Your note</string>
+    <string name="epub_reader_note_save">Save</string>
+    <string name="epub_reader_note_cancel">Cancel</string>
     <!-- EPUB reading settings (M4/T5, S3/R14). The theme and font names are user-visible choices, not
          enum names: "OpenDyslexic" is what the typeface is called, "OPEN_DYSLEXIC" is how the store
          writes it down. The value formats exist so a translated build can reorder number and unit. -->
