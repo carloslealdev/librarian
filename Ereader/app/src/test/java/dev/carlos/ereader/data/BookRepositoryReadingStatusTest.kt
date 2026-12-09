@@ -44,6 +44,7 @@ class BookRepositoryReadingStatusTest {
         return BookRepository(
             bookDao = dao,
             bookmarkDao = StatusNoBookmarks(),
+        annotationDao = NoAnnotations,
             scanLibrary = { throw UnsupportedOperationException("this test never scans") },
             writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             logWriteFailure = { error -> synchronized(reportedFailures) { reportedFailures += error } },

@@ -43,6 +43,8 @@ class BookRepositoryPositionWriteTest {
         // These tests are about the reading-position queue (M4/T4); bookmarks (M4/T6) are a separate
         // table with its own rules, tested where those rules live (EpubBookmarksTest).
         bookmarkDao = NoBookmarks(),
+        // Annotations (M6/T10) are a third sibling table with its own tests.
+        annotationDao = NoAnnotations,
         // These tests never scan, and a scan would need a real SAF tree on a device.
         scanLibrary = { throw UnsupportedOperationException("this test never scans") },
         writeScope = scope,

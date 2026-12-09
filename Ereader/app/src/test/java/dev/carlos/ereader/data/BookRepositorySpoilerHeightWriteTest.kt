@@ -35,6 +35,7 @@ class BookRepositorySpoilerHeightWriteTest {
     private fun repository(): BookRepository = BookRepository(
         bookDao = dao,
         bookmarkDao = SpoilerNoBookmarks(),
+        annotationDao = NoAnnotations,
         // These tests never scan, and a scan would need a real SAF tree on a device.
         scanLibrary = { throw UnsupportedOperationException("this test never scans") },
         writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),

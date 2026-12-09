@@ -2,6 +2,8 @@ package dev.carlos.ereader.data
 
 import android.net.Uri
 import android.util.Log
+import dev.carlos.ereader.data.local.AnnotationDao
+import dev.carlos.ereader.data.local.AnnotationEntity
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookmarkDao
@@ -42,6 +44,14 @@ class BookRepository internal constructor(
      */
     private val bookmarkDao: BookmarkDao,
     /**
+     * The annotation table (M6/T10, S10/R19): highlights and notes.
+     *
+     * A third sibling DAO for the same reason [bookmarkDao] is one: the library DAO's job (scan results,
+     * reading positions) must stay reviewable on its own, and the migration tripwires depend on it only
+     * ever touching `books`.
+     */
+    private val annotationDao: AnnotationDao,
+    /**
      * "Scan the granted folder", the only capability [rescan] needs from [LibraryScanner].
      *
      * Why a function type instead of the scanner itself: [LibraryScanner] needs a `Context`, which
@@ -76,11 +86,13 @@ class BookRepository internal constructor(
     constructor(
         bookDao: BookDao,
         bookmarkDao: BookmarkDao,
+        annotationDao: AnnotationDao,
         scanner: LibraryScanner,
         writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     ) : this(
         bookDao = bookDao,
         bookmarkDao = bookmarkDao,
+        annotationDao = annotationDao,
         scanLibrary = { treeUri -> scanner.scan(treeUri) },
         writeScope = writeScope,
     )
@@ -409,6 +421,103 @@ class BookRepository internal constructor(
             }
         }
     }
+
+    /**
+     * The book's annotations (highlights and notes), unordered — the sheet asks for the display order,
+     * like it does for bookmarks (see [AnnotationDao]).
+     *
+     * WHY the entity type reaches the UI: an annotation row *is* what the sheet draws (the quote, the
+     * note, the locator it jumps to). Mapping it to a second type would add a parallel model with no rule
+     * of its own; the only derived value — the place label — comes from decoding the locator where the
+     * sheet builds its rows (M6/T10's UI slice).
+     */
+    fun observeAnnotations(bookId: String): Flow<List<AnnotationEntity>> =
+        annotationDao.observeForBook(bookId)
+
+    /**
+     * Stores one annotation for [bookId] (M6/T10, S10/R19).
+     *
+     * Same contract as [saveBookmark] and for the same reasons, spelled out here because the decision is
+     * the interesting part:
+     *  - **not queued** behind [positionWrites]: the queue exists to preserve *order* ("the last position
+     *    the user saw is the last state in the row"). Annotations have no such invariant — each is an
+     *    independent new row, so two of them racing cannot overwrite each other;
+     *  - **it must outlive the composition**: the user selects text, taps "Highlight" and may leave the
+     *    reader immediately. A coroutine launched from the screen's scope would be cancelled on the way
+     *    out and the annotation silently lost; [writeScope] is exactly the scope that survives that;
+     *  - **it is reported, not swallowed**: a highlight that vanishes is otherwise invisible.
+     *
+     * [note] is the free text of S10's "Note" action, or null for a pure highlight. Empty is normalised
+     * to null because "the user typed nothing" *is* a highlight: storing "" would make the two states
+     * indistinguishable for the decoration tint and the export.
+     */
+    fun saveAnnotation(
+        bookId: String,
+        locator: String,
+        selectedText: String,
+        note: String?,
+        createdAtEpochDay: Long,
+    ) {
+        writeScope.launch {
+            try {
+                annotationDao.insert(
+                    AnnotationEntity(
+                        bookId = bookId,
+                        locator = locator,
+                        selectedText = selectedText,
+                        note = note?.takeIf { it.isNotBlank() },
+                        createdAtEpochDay = createdAtEpochDay,
+                    ),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                logAnnotationWriteFailure(error)
+            }
+        }
+    }
+
+    /**
+     * Edits the note of one annotation, or clears it when [note] is null (M6/T10, S10).
+     *
+     * Non-suspending and off the position queue, like [saveAnnotation]: confirming the editor usually
+     * ends the interaction, and the write must not depend on the screen staying alive to finish it.
+     *
+     * WHY one statement per confirmation and not a queue: the position queue exists to order writes to
+     * *the same row* that keep coming while the user reads (page after page). A note has exactly one
+     * confirmation — the sheet saves when the editor is confirmed and closes — so there is nothing to
+     * order; two confirmations genuinely in flight would land in either order, the same pre-existing
+     * shape as two bookmark taps in quick succession. Both would be the user's own text, and the second
+     * editor can only open after the first closed.
+     */
+    fun updateAnnotationNote(id: Long, note: String?) {
+        writeScope.launch {
+            try {
+                annotationDao.updateNote(id = id, note = note?.takeIf { it.isNotBlank() })
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                logAnnotationWriteFailure(error)
+            }
+        }
+    }
+
+    /**
+     * Deletes one annotation (S10). Non-suspending for the same reason as [saveAnnotation]: the tap that
+     * removes a highlight usually ends the interaction, and the write must not depend on the screen
+     * staying alive to finish it.
+     */
+    fun deleteAnnotation(id: Long) {
+        writeScope.launch {
+            try {
+                annotationDao.delete(id)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                logAnnotationWriteFailure(error)
+            }
+        }
+    }
 }
 
 /**
@@ -431,6 +540,17 @@ private fun logPositionWriteFailure(error: Exception) {
  */
 private fun logBookmarkWriteFailure(error: Exception) {
     Log.w("BookRepository", "Bookmark change not saved; the bookmarks list may be out of date", error)
+}
+
+/**
+ * The [BookRepository.saveAnnotation] / [BookRepository.updateAnnotationNote] /
+ * [BookRepository.deleteAnnotation] counterpart of [logBookmarkWriteFailure].
+ *
+ * Its own line for the same reason the bookmark sink is separate: a lost annotation reads as "my
+ * highlight disappeared", which has nothing to do with a moved position or a missing bookmark.
+ */
+private fun logAnnotationWriteFailure(error: Exception) {
+    Log.w("BookRepository", "Annotation change not saved; your highlights or notes may be out of date", error)
 }
 
 internal fun BookEntity.toUiModel(): Book = Book(

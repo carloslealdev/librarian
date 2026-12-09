@@ -36,6 +36,7 @@ class ReadingStatusRescanTest {
     private fun repository(): BookRepository = BookRepository(
         bookDao = dao,
         bookmarkDao = RescanNoBookmarks(),
+        annotationDao = NoAnnotations,
         // These tests never scan; the scan step of a rescan produces no reading state anyway, so the
         // half under test is the persist step (`replaceAll`), which is what `rescan` calls.
         scanLibrary = { throw UnsupportedOperationException("this test never scans") },

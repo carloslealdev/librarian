@@ -6,26 +6,36 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Version 6 schema: the library (`books`, carrying both reading positions — the PDF resume page from
+ * Version 7 schema: the library (`books`, carrying both reading positions — the PDF resume page from
  * M3 and the EPUB resume `Locator` blob from M4/T3, both S2 — the per-book anti-spoiler mask height from
- * M5/T3, S3, and the reading-status override from M6/T9, S9) and the EPUB bookmarks (`bookmarks`,
- * M4/T6, S6).
+ * M5/T3, S3, and the reading-status override from M6/T9, S9), the EPUB bookmarks (`bookmarks`, M4/T6,
+ * S6) and the EPUB annotations (`annotations`, M6/T10, S10/R19 — highlights with an optional note).
  *
- * WHY bookmarks are a second table and not columns on `books`: one book has many bookmarks, and the
- * `books` row is the one [BookDao.replaceAll] rewrites on every rescan. A list of bookmarks in a
- * column would be a JSON array with no way to delete one row, and it would ride along on the row the
- * scanner owns. As a sibling table keyed by the same stable book id, bookmarks survive a rescan by
- * construction.
+ * WHY bookmarks and annotations are sibling tables and not columns on `books`: one book has many of each,
+ * and the `books` row is the one [BookDao.replaceAll] rewrites on every rescan. A list in a column would
+ * be a JSON array with no way to delete one row, and it would ride along on the row the scanner owns. As
+ * sibling tables keyed by the same stable book id, they survive a rescan by construction.
+ *
+ * WHY annotations are a table of their own instead of a `note` column on `bookmarks`: a bookmark marks a
+ * place with nothing to say about it, while an annotation owns a selected text range and editable note
+ * text (S10). Folding them together would give every bookmark a locator range it does not have and would
+ * put two different list rules ("places I saved" vs "things I marked") in one table.
  *
  * Schema exports land in app/schemas/ (kept in git) so future migrations can be reviewed
  * against the exact previous shape:
- * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `6.json`.
+ * `schemas/dev.carlos.ereader.data.local.EreaderDatabase/1.json` … `7.json`.
  */
-@Database(entities = [BookEntity::class, BookmarkEntity::class], version = 6, exportSchema = true)
+@Database(
+    entities = [BookEntity::class, BookmarkEntity::class, AnnotationEntity::class],
+    version = 7,
+    exportSchema = true,
+)
 abstract class EreaderDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 
     abstract fun bookmarkDao(): BookmarkDao
+
+    abstract fun annotationDao(): AnnotationDao
 }
 
 /**
@@ -131,5 +141,37 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
 val MIGRATION_5_6: Migration = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE books ADD COLUMN readingStatus TEXT")
+    }
+}
+
+/**
+ * v6 -> v7 (M6/T10, S10/R19): add the `annotations` table (highlights + notes).
+ *
+ * Why a single `CREATE TABLE` and nothing else, the same reasoning as `bookmarks` (v3 -> v4):
+ * annotations are a *new* table, so no existing row is read, copied or rewritten — the migration cannot
+ * lose anything, because it does not touch anything that already exists. That property is the whole
+ * reason annotations are a sibling table instead of a column on `books` (which would have needed a
+ * rebuild to hold a list).
+ *
+ * Why the columns are in this exact order and with this exact shape: Room validates the table against
+ * the entity right after the migration runs, so any disagreement here is a crash on the user's next app
+ * start instead of a compile error. The statement is therefore not written from memory — the `createSql`
+ * Room exported for v7 is what the tripwires in MigrationContractTest compare against, and
+ * Migration67RealSqliteProbeTest runs it against a real SQLite engine.
+ *
+ * Why `note` is the only nullable column: NULL is the pure highlight (S10's "Highlight" action), so
+ * "no note" has to be storable and distinguishable from an emptied note.
+ *
+ * Why `IF NOT EXISTS`: it is the form Room itself writes in its exported schema (and in generated
+ * migrations), so the migration and the export are byte-comparable. It does not weaken the check —
+ * Room's post-migration validation still compares every column of the table it finds.
+ */
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `annotations` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`bookId` TEXT NOT NULL, `locator` TEXT NOT NULL, `selectedText` TEXT NOT NULL, " +
+                "`note` TEXT, `createdAtEpochDay` INTEGER NOT NULL)",
+        )
     }
 }

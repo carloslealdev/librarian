@@ -32,7 +32,7 @@ class MigrationContractTest {
          * The export pretty-prints one key per line, so the pattern has to tolerate whitespace between
          * the keys. It deliberately does not match the `createSql` string, which carries no JSON keys.
          */
-        val BOOK_COLUMN_PATTERN = Regex(
+        val COLUMN_PATTERN = Regex(
             "\"columnName\": \"([^\"]+)\",\\s*\"affinity\": \"([A-Z]+)\"(?:,\\s*\"notNull\": (true|false))?",
         )
     }
@@ -184,15 +184,15 @@ class MigrationContractTest {
         // nothing is retyped — so progressPercent, lastOpenedEpochDay, lastPage, locator and
         // spoilerHeightFraction keep both their names and their affinities, and a NULL readingStatus is
         // the only value an existing row can gain.
-        val v5Columns = bookColumns(version = 5)
-        val v6Columns = bookColumns(version = 6)
+        val v5Columns = tableColumns(version = 5, table = "books")
+        val v6Columns = tableColumns(version = 6, table = "books")
 
         assertEquals(
             "the books table must be v5 plus one column, in the same order",
             v5Columns,
             v6Columns.dropLast(1),
         )
-        assertEquals(BookColumn(name = "readingStatus", affinity = "TEXT", notNull = false), v6Columns.last())
+        assertEquals(ExportedColumn(name = "readingStatus", affinity = "TEXT", notNull = false), v6Columns.last())
         // Named explicitly because these are the reading state a failed migration would cost the user.
         listOf("progressPercent", "lastOpenedEpochDay", "lastPage", "locator", "spoilerHeightFraction")
             .forEach { column ->
@@ -211,6 +211,103 @@ class MigrationContractTest {
             exportedCreateSql(version = 5, table = "bookmarks"),
             exportedCreateSql(version = 6, table = "bookmarks"),
         )
+    }
+
+    @Test
+    fun `migration covers exactly version 6 to 7`() {
+        assertEquals(6, MIGRATION_6_7.startVersion)
+        assertEquals(7, MIGRATION_6_7.endVersion)
+    }
+
+    @Test
+    fun `migration creates only the annotations table`() {
+        // M6/T10, S10/R19: annotations are a *new* table, so the migration is one additive CREATE TABLE
+        // and the comparison is against the exported v7 schema — the same tripwire bookmarks have (v3 ->
+        // v4). Room validates the table against the entity right after migrating, so a column that
+        // disagrees with the export turns into a crash on the user's device, not into a red test here.
+        assertEquals(
+            listOf(exportedCreateSql(version = 7, table = "annotations")),
+            recordedSql { MIGRATION_6_7.migrate(it) },
+        )
+    }
+
+    @Test
+    fun `migration 6 to 7 cannot rewrite the rows it keeps`() {
+        // The preservation proof for a new table: creating one reads no row, copies no row and rewrites
+        // no row, so a library that is already on the device survives byte for byte. Any UPDATE, DELETE,
+        // INSERT, ALTER, DROP or rebuild of the two existing tables would mean the migration touches data
+        // it was never asked to touch, and this test refuses that even if the exact-SQL test above were
+        // ever relaxed to a prefix match.
+        val statements = recordedSql { MIGRATION_6_7.migrate(it) }
+
+        assertEquals("a second statement is how a migration starts destroying data", 1, statements.size)
+        val statement = statements.single()
+        assertTrue(
+            "the migration must only create the annotations table, was: $statement",
+            statement.startsWith("CREATE TABLE IF NOT EXISTS `annotations`"),
+        )
+        listOf("DELETE", "UPDATE", "INSERT", "REPLACE", "DROP", "RENAME", "ALTER", "PRAGMA")
+            .forEach { forbidden ->
+                assertTrue(
+                    "statement '$statement' can touch existing rows ($forbidden)",
+                    !statement.contains(forbidden, ignoreCase = true),
+                )
+            }
+    }
+
+    @Test
+    fun `exported schema v7 carries the annotations table`() {
+        // The parent design pinned at M6/L22, in the order the columns are declared: an autoincrement
+        // row id, the book it belongs to, the Readium Locator JSON (the bookmarks convention), the text
+        // the user selected, an OPTIONAL note (NULL = pure highlight, which is why it is the only
+        // nullable column) and the day it was made.
+        assertEquals(
+            listOf(
+                ExportedColumn(name = "id", affinity = "INTEGER", notNull = true),
+                ExportedColumn(name = "bookId", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "locator", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "selectedText", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "note", affinity = "TEXT", notNull = false),
+                ExportedColumn(name = "createdAtEpochDay", affinity = "INTEGER", notNull = true),
+            ),
+            tableColumns(version = 7, table = "annotations"),
+        )
+        // AUTOINCREMENT is not visible in `fields`, so it is asserted on the statement Room exported:
+        // a plain INTEGER PRIMARY KEY would reuse the ids of deleted rows, and the sheet addresses rows
+        // by id (delete / edit a note), so a reused id could edit the wrong annotation.
+        assertTrue(
+            "the annotations id must be an AUTOINCREMENT primary key",
+            exportedCreateSql(version = 7, table = "annotations")
+                .contains("`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL"),
+        )
+    }
+
+    @Test
+    fun `exported schema v7 leaves the books and bookmarks tables untouched`() {
+        // Adding a sibling table is no reason to rebuild either existing one: every book column and the
+        // whole bookmarks statement must be byte-identical between v6 and v7.
+        assertEquals(
+            tableColumns(version = 6, table = "books"),
+            tableColumns(version = 7, table = "books"),
+        )
+        assertEquals(
+            exportedCreateSql(version = 6, table = "bookmarks"),
+            exportedCreateSql(version = 7, table = "bookmarks"),
+        )
+    }
+
+    @Test
+    fun `historical exports never gain the annotations table`() {
+        // Versions 1-6 shipped without annotations. If one of those files ever contains the table, the
+        // exports were regenerated rather than extended — and the migration written against them
+        // describes a database no user has.
+        (1..6).forEach { version ->
+            val text = exportedSchema(version)
+            assertFalse(
+                "schema v$version was rewritten with the annotations table",
+                text.contains("annotations"),
+            )
+        }
     }
 
     @Test
@@ -325,31 +422,31 @@ class MigrationContractTest {
     }
 
     /** One column of a table, as an exported schema describes it. */
-    private data class BookColumn(val name: String, val affinity: String, val notNull: Boolean)
+    private data class ExportedColumn(val name: String, val affinity: String, val notNull: Boolean)
 
     /**
-     * The `books` columns of the [version] export, in the order the export lists them.
+     * The columns of [table] in the [version] export, in the order the export lists them.
      *
      * Parsed instead of hand-copied for the same reason [exportedCreateSql] compares against the export:
      * a hand-written copy of the schema is what lets an entity and a migration drift apart. The block is
-     * anchored on the `books` `tableName` so the `bookmarks` fields can never be read as book columns.
+     * anchored on the table's own `tableName` so another table's fields can never be read as its columns.
      */
-    private fun bookColumns(version: Int): List<BookColumn> {
+    private fun tableColumns(version: Int, table: String): List<ExportedColumn> {
         val text = exportedSchema(version)
-        val blockStart = text.indexOf("\"tableName\": \"books\"")
-        assertTrue("books table not found in schema v$version", blockStart >= 0)
+        val blockStart = text.indexOf("\"tableName\": \"$table\"")
+        assertTrue("table $table not found in schema v$version", blockStart >= 0)
         val nextTable = text.indexOf("\"tableName\": \"", startIndex = blockStart + 1)
         val block = if (nextTable < 0) text.substring(blockStart) else text.substring(blockStart, nextTable)
 
-        val columns = BOOK_COLUMN_PATTERN.findAll(block).map { match ->
-            BookColumn(
+        val columns = COLUMN_PATTERN.findAll(block).map { match ->
+            ExportedColumn(
                 name = match.groupValues[1],
                 affinity = match.groupValues[2],
                 // Room omits `notNull` for nullable columns, so "absent" is the nullable case.
                 notNull = match.groupValues[3] == "true",
             )
         }.toList()
-        assertTrue("no columns parsed from the books table of schema v$version", columns.isNotEmpty())
+        assertTrue("no columns parsed from the $table table of schema v$version", columns.isNotEmpty())
         return columns
     }
 
