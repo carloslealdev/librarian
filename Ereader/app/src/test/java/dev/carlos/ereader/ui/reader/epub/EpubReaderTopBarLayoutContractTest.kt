@@ -20,8 +20,9 @@ import org.junit.Test
  * 1. the title truncates with an ellipsis instead of being clipped — the actual S6 defect;
  * 2. the bar still carries every control it is supposed to: back, the three actions S20 keeps
  *    visible, and the `⋮` overflow anchor. T6b (S20) deliberately moved search, the bookmark list
- *    and the reading-mode toggle behind that menu, so the six-action claim this test used to make now
- *    belongs to [EpubReaderTopBarOverflowContractTest] (which pins bar ∪ menu == the previous six);
+ *    and the reading-mode toggle behind that menu, and T10b (S10) added a seventh action (the
+ *    annotations list) to that same menu, so the "every action exactly once" claim this test used to
+ *    make now belongs to [EpubReaderTopBarOverflowContractTest] (which pins bar ∪ menu == all seven);
  * 3. the title never claims width with `weight(...)`/`fillMaxWidth()`, which is what would squeeze
  *    the actions below their 48dp touch targets.
  */

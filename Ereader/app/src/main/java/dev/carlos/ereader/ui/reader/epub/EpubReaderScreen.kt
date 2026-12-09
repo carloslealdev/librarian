@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.ReaderBrightness
 import dev.carlos.ereader.data.ReaderPreferences
 import dev.carlos.ereader.data.ReaderSettings
+import dev.carlos.ereader.data.local.AnnotationEntity
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.ui.reader.ImmersiveReadingEffect
@@ -108,6 +110,10 @@ data class EpubReadingPositionUpdate(
  * - **S6** — "Bookmarks" (T6). Two surfaces: the toggle in the bar marks the place the user is at, and
  *   [EpubBookmarksSheet] lists this book's bookmarks. Both go through the repository, and the rows live
  *   in their own Room table, which is what makes them survive a rescan.
+ * - **S10/R19** — "Highlights + notes, exportable" (M6/T10b). Selecting text offers Highlight and Note in
+ *   the text-selection toolbar ([EpubSelectionMenu], installed by the host), the stored rows are drawn as
+ *   Readium decorations, a tapped highlight opens [EpubAnnotationDetailsSheet], and the `⋮` menu's
+ *   "Annotations" entry opens [EpubAnnotationsSheet]. The export half of S10 is a later slice.
  *
  * **S2 — exact resume** (T3): the position the user leaves on is persisted as a Readium locator (see
  * [EpubReadingPositionUpdate]) and handed back to the navigator when the book is opened again. The
@@ -199,9 +205,77 @@ fun EpubReaderScreen(
     }.collectAsState(initial = emptyList())
     // Decoded once per change of the stored rows (the mapping needs `org.json`, see EpubLocatorJson).
     val bookmarkEntries = remember(bookmarkRows) { bookmarkRows.toBookmarkEntries() }
+
+    // M6/T10b (S10/R19): highlights and notes. The seam to the engine (a selection action, a tapped
+    // decoration) is one small state holder, and the list is data from Room — the same split S6 uses.
+    val annotationState = remember { EpubAnnotationState() }
+    // `null` bookId means the row vanished between the tap and the open (a rescan while the library was
+    // showing it): observing "" would be a query for the annotations of a book that does not exist.
+    val annotationRows: List<AnnotationEntity> by remember(bookId, repository) {
+        if (bookId == null) flowOf(emptyList()) else repository.observeAnnotations(bookId)
+    }.collectAsState(initial = emptyList())
+    // Decoded once per change of the stored rows, and already ordered: the mapping drops what cannot be
+    // decoded and decides the order (see EpubAnnotations), exactly like the bookmark entries do.
+    val annotationEntries = remember(annotationRows) { annotationRows.toAnnotationEntries() }
+    var annotationsSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // The note editor's target, or null while it is closed. Plain `remember` (not saveable) on purpose: an
+    // editor is anchored to a selection the WebView no longer holds after a rotation, or to a row a Room
+    // re-emission can delete — restoring "a dialog for annotation 7" would restore it over data the screen
+    // may not have any more. The field's own draft is `rememberSaveable` inside the dialog, so a rotation
+    // that does not kill the composition keeps what was typed.
+    var noteEditor by remember { mutableStateOf<EpubNoteEditorTarget?>(null) }
     // The toggle's state: the bookmark that already covers the page the user is looking at, if any.
     // Recomputes on every position change because `currentPosition` is observed state.
     val bookmarkHereId = EpubBookmarks.findAt(bookmarkEntries, bookmarkState.currentPosition)
+
+    // S10: one save per selection. The host captures the selection (it is the only place with the live
+    // navigator) and publishes it here; this effect is the only writer, keyed on the request so a
+    // recomposition cannot store the same highlight twice, and it consumes the request when it is done.
+    // A highlight is saved immediately; a note opens the editor first, because S10's note is a highlight
+    // *plus text* and storing the highlight before the text exists would leave a half-made annotation
+    // behind if the editor is dismissed.
+    val annotationRequest = annotationState.request
+    LaunchedEffect(annotationRequest) {
+        when (annotationRequest?.intent) {
+            EpubAnnotationIntent.HIGHLIGHT -> {
+                val current = book
+                val selection = annotationRequest.selection
+                if (current != null) {
+                    repository.saveAnnotation(
+                        bookId = current.id,
+                        locator = selection.locator,
+                        selectedText = selection.selectedText,
+                        // A highlight is the row without text; the detail sheet's editor is the only way
+                        // to add a note to it later.
+                        note = null,
+                        // Today, not the day reading started: the list is ordered by when the annotation
+                        // was made, and a session can run past midnight.
+                        createdAtEpochDay = LocalDate.now().toEpochDay(),
+                    )
+                }
+                annotationState.consumeRequest()
+            }
+
+            EpubAnnotationIntent.NOTE -> {
+                noteEditor = EpubNoteEditorTarget.New(annotationRequest.selection)
+            }
+
+            null -> Unit
+        }
+    }
+
+    // S10: a tapped highlight opens its row. Resolved against the observed entries, because the state only
+    // carries the id — and closed when the row is already gone, so a deletion elsewhere cannot leave a
+    // sheet showing text that no longer exists.
+    val activatedId = annotationState.activatedId
+    val activatedAnnotation = activatedId?.let { annotationId ->
+        annotationEntries.firstOrNull { it.id == annotationId }
+    }
+    LaunchedEffect(activatedId, activatedAnnotation) {
+        if (activatedId != null && activatedAnnotation == null) {
+            annotationState.closeActivated()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -282,6 +356,9 @@ fun EpubReaderScreen(
                             }
                         },
                         onOpenBookmarks = { bookmarksSheetOpen = true },
+                        // S10: the annotations list, a seventh action and (like the other three
+                        // low-frequency ones) an entry behind the `⋮` rather than a bar slot.
+                        onOpenAnnotations = { annotationsSheetOpen = true },
                     )
                 }
             },
@@ -321,6 +398,11 @@ fun EpubReaderScreen(
                             // live locator.
                             searchState = searchState,
                             bookmarkState = bookmarkState,
+                            // S10 (M6/T10b): the selection seam and the rows that are drawn as
+                            // decorations. Both go down, because reading a selection and rebuilding a
+                            // decoration location are the two things only the engine side can do.
+                            annotationState = annotationState,
+                            annotationEntries = annotationEntries,
                             // M6/T1 (S1): the toggle rule lives in EpubChrome; the host wires it to the
                             // engine's fallback tap listener.
                             onToggleChrome = { chromeVisible = EpubChrome.toggle(chromeVisible) },
@@ -440,6 +522,79 @@ fun EpubReaderScreen(
             onDismissRequest = { bookmarksSheetOpen = false },
         )
     }
+
+    // S10: the annotations list. The same shape as the bookmark list on purpose (a place to jump to, a
+    // delete that goes straight through the repository) — and, like every sheet here, composed only while
+    // it is open.
+    if (annotationsSheetOpen) {
+        EpubAnnotationsSheet(
+            annotations = annotationEntries,
+            onAnnotationSelected = { entry ->
+                // The stored locator is the target: no position is re-derived from the label.
+                navigationState.goToLocator(entry.locator)
+                annotationsSheetOpen = false
+            },
+            onDeleteAnnotation = { id -> repository.deleteAnnotation(id) },
+            onDismissRequest = { annotationsSheetOpen = false },
+        )
+    }
+
+    // S10: the sheet a tapped highlight opens: the quote, its note, and the two actions on the row.
+    val openedAnnotation = activatedAnnotation
+    if (openedAnnotation != null) {
+        EpubAnnotationDetailsSheet(
+            annotation = openedAnnotation,
+            onEditNote = {
+                noteEditor = EpubNoteEditorTarget.Existing(
+                    id = openedAnnotation.id,
+                    note = openedAnnotation.note,
+                )
+                annotationState.closeActivated()
+            },
+            onDelete = {
+                repository.deleteAnnotation(openedAnnotation.id)
+                annotationState.closeActivated()
+            },
+            onDismissRequest = { annotationState.closeActivated() },
+        )
+    }
+
+    // S10: the note editor, for both ways a note exists — the "Note" action on a fresh selection and the
+    // detail sheet's "Edit note". The differences (what the field starts with, whether it may be saved)
+    // are EpubAnnotations' rules, so nothing is decided here.
+    val editor = noteEditor
+    if (editor != null) {
+        EpubNoteEditorDialog(
+            target = editor,
+            onSave = { text ->
+                val note = EpubAnnotations.normalizedNote(text)
+                when (editor) {
+                    is EpubNoteEditorTarget.New -> book?.let { current ->
+                        repository.saveAnnotation(
+                            bookId = current.id,
+                            locator = editor.selection.locator,
+                            selectedText = editor.selection.selectedText,
+                            note = note,
+                            createdAtEpochDay = LocalDate.now().toEpochDay(),
+                        )
+                    }
+
+                    // Editing keeps the row (and its id): re-creating it would lose the identity the list
+                    // and the decoration are keyed on.
+                    is EpubNoteEditorTarget.Existing -> repository.updateAnnotationNote(editor.id, note)
+                }
+                noteEditor = null
+                annotationState.consumeRequest()
+            },
+            onDismissRequest = {
+                noteEditor = null
+                // A dismissed "Note" request is dropped: the selection it came from is gone from the page
+                // (the action mode closed), and a request left behind would re-open the editor on the
+                // next recomposition. For an edit there is no request to drop, so this is a no-op.
+                annotationState.consumeRequest()
+            },
+        )
+    }
 }
 
 /**
@@ -529,6 +684,11 @@ private fun EpubChapterPositionPill(
  * reading-mode toggle) behind [EpubReaderTopBarOverflow]. The bar is now back + four slots, so the
  * title keeps a readable slot at 360dp; the moved actions cost one extra tap and nothing else: same
  * callbacks, same availability rules, no new feature and no dropped one.
+ *
+ * **S10 (M6/T10b) — a seventh action, and it does not take a slot back.** "Annotations" (the list of this
+ * book's highlights and notes) is reached at a session boundary, not while reading a page, so it follows
+ * S20's rule and goes behind the `⋮` with the other three. The split is therefore 4 moved / 7 total since
+ * T10b (see EpubReaderTopBarOverflowContractTest, where that count change is deliberate).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -544,6 +704,7 @@ private fun EpubReaderTopBar(
     bookmarked: Boolean,
     onToggleBookmark: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onOpenAnnotations: () -> Unit,
     onToggleMode: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -601,14 +762,15 @@ private fun EpubReaderTopBar(
                     contentDescription = stringResource(R.string.epub_reader_settings),
                 )
             }
-            // S20 (M6/T6b): everything else — search, the bookmark list, the reading-mode toggle —
-            // lives behind the `⋮`, which is why the title has room again on a 360dp phone. The
-            // control owns its own open/closed state, so the bar stays stateless about the book.
+            // S20 (M6/T6b): everything else — search, the bookmark list, the annotations list and the
+            // reading-mode toggle — lives behind the `⋮`, which is why the title has room again on a 360dp
+            // phone. The control owns its own open/closed state, so the bar stays stateless about the book.
             EpubReaderTopBarOverflow(
                 mode = mode,
                 searchAvailable = searchAvailable,
                 onOpenSearch = onOpenSearch,
                 onOpenBookmarks = onOpenBookmarks,
+                onOpenAnnotations = onOpenAnnotations,
                 onToggleMode = onToggleMode,
             )
         },
@@ -616,15 +778,16 @@ private fun EpubReaderTopBar(
 }
 
 /**
- * The EPUB top bar's `⋮` overflow (M6/T6b, S20): in-book search, the bookmark list and the
- * paginated/scroll toggle, one tap further away than they were.
+ * The EPUB top bar's `⋮` overflow (M6/T6b, S20): in-book search, the bookmark list, the annotations list
+ * and the paginated/scroll toggle, one tap further away than they were.
  *
- * WHY these three and not the other three: the bar keeps what a reader reaches for *while reading a
- * page* (contents, bookmark this page, text appearance). The three here are reached at a chapter or a
- * session boundary, so a menu entry costs them nothing they were not already paying in attention.
+ * WHY these four and not the other three: the bar keeps what a reader reaches for *while reading a page*
+ * (contents, bookmark this page, text appearance). The four here are reached at a chapter or a session
+ * boundary, so a menu entry costs them nothing they were not already paying in attention. S10's
+ * annotations list (M6/T10b) joined them for exactly that reason.
  *
  * WHY labelled rows and not the old icon buttons: the actions were recognisable by their glyph because
- * they sat alone in a bar. A row of three unnamed icons in a popup is a puzzle; the label is what
+ * they sat alone in a bar. A row of four unnamed icons in a popup is a puzzle; the label is what
  * carries the meaning, so each entry shows the same words that used to be its content description and
  * the popup draws no glyph at all (the `⋮` itself keeps one, and its description).
  *
@@ -633,7 +796,7 @@ private fun EpubReaderTopBar(
  * it is not a preference. [DropdownMenu] composes its content only while it is expanded, so a closed
  * menu is a `Popup` that does not exist: no overlay node ever sits over the rendition (the M5 rule).
  *
- * The three actions keep their exact previous callbacks and availability rules — search still waits for
+ * The four actions keep their exact previous callbacks and availability rules — search still waits for
  * the publication's search service, and the mode label still names the mode a tap switches *to*.
  */
 @Composable
@@ -642,6 +805,7 @@ private fun EpubReaderTopBarOverflow(
     searchAvailable: Boolean,
     onOpenSearch: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onOpenAnnotations: () -> Unit,
     onToggleMode: () -> Unit,
 ) {
     var overflowOpen by remember { mutableStateOf(false) }
@@ -674,6 +838,16 @@ private fun EpubReaderTopBarOverflow(
                     // of over a popup that is still animating away.
                     overflowOpen = false
                     onOpenBookmarks()
+                },
+            )
+            // S10 (M6/T10b): this book's highlights and notes. Enabled before the navigator reports a
+            // position for the same reason the bookmark list is: reading (and deleting from) the list is
+            // data, and a tap on a row only needs the navigator that is being created.
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.epub_reader_annotations)) },
+                onClick = {
+                    overflowOpen = false
+                    onOpenAnnotations()
                 },
             )
             // S5: in-book search. Disabled until the open publication reports a search service — a

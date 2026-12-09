@@ -16,13 +16,24 @@ import org.junit.Test
  * Like [EpubReaderTopBarLayoutContractTest] and [EpubChromeWiringContractTest], what is observable on
  * the JVM is the *source contract*, not the rendered bar: Compose does not run in a unit test, so
  * "the title has room again" cannot be asserted here. What can be asserted, and is what the split
- * actually promises, is the partition of the six actions:
- * 1. the SPLIT — the three actions S20 names stay in the bar, the other three exist *only* behind the
- *    menu, and bar ∪ menu is exactly the six previous actions: nothing dropped, nothing duplicated;
+ * actually promises, is the partition of the actions:
+ * 1. the SPLIT — the three actions S20 names stay in the bar, every other action exists *only* behind
+ *    the menu, and bar ∪ menu is the whole union of actions the bar carries: nothing dropped, nothing
+ *    duplicated;
  * 2. the `⋮` entry point exists, is described, and every menu entry shows a visible label (the menu
  *    is where a label replaces the icon, so the description alone would not be enough);
  * 3. the wiring this change sits next to — the chrome toggle, the slider/pill gate and the S6 title
  *    contract — is untouched.
+ *
+ * **DELIBERATE S20 update (M6/T10b, S10 "Highlights + notes").** The union this file pinned was six
+ * actions (back + six). The annotations slice adds a SEVENTH action — `Annotations`, the list of this
+ * book's highlights and notes — and it follows S20's own rule for a low-frequency, session-boundary
+ * action: it goes behind the `⋮`, not into the bar. So the counts below changed on purpose, from
+ * "3 moved / 6 total" to "4 moved / 7 total", while the bar keeps exactly the three actions S20 chose
+ * (back + contents + bookmark + Aa = four `IconButton`s, unchanged). The partition assertions are
+ * deliberately NOT relaxed: every action is still rendered exactly once, either in the bar or in the
+ * menu, and the totals are still asserted — so a seventh action cannot have been added by quietly
+ * dropping one of the six.
  */
 class EpubReaderTopBarOverflowContractTest {
 
@@ -69,10 +80,11 @@ class EpubReaderTopBarOverflowContractTest {
         "onOpenSettings" to "Aa reading settings",
     )
 
-    /** The three actions S20 moves behind the `⋮`. */
+    /** The actions S20 moves behind the `⋮`: three from T6b plus T10b's annotations list. */
     private val movedActions = listOf(
         "onOpenSearch" to "in-book search",
         "onOpenBookmarks" to "bookmark list",
+        "onOpenAnnotations" to "annotations list",
         "onToggleMode" to "paginated/scroll toggle",
     )
 
@@ -80,7 +92,7 @@ class EpubReaderTopBarOverflowContractTest {
     fun `the bar keeps back, the three most-used actions and the overflow control`() {
         // Back + the three visible actions is four IconButtons; the ⋮ lives in
         // EpubReaderTopBarOverflow, so it is not counted here. Seven before, four now: that is the
-        // whole point of S20.
+        // whole point of S20 — and T10b's seventh action did not take a slot back.
         assertEquals(
             "the bar must keep back + three visible actions, one IconButton each " +
                 "(the ⋮ is EpubReaderTopBarOverflow's own trigger)",
@@ -105,7 +117,7 @@ class EpubReaderTopBarOverflowContractTest {
     }
 
     @Test
-    fun `the three moved actions are no longer direct bar actions`() {
+    fun `the moved actions are no longer direct bar actions`() {
         // The rule S20 states: "the title breathes always, but the actions are one tap further away".
         // One tap further means *not* in the row — an action rendered twice would be a tap closer and
         // would keep eating the title's space.
@@ -122,10 +134,11 @@ class EpubReaderTopBarOverflowContractTest {
     }
 
     @Test
-    fun `the bar and the menu hold exactly the six previous actions`() {
-        // Nothing dropped, nothing duplicated: each of the six actions the bar carried before T6b is
-        // rendered exactly once, either as a bar IconButton or as a menu entry — never both, never
-        // neither. Together with the counts below this is the whole partition claim.
+    fun `the bar and the menu hold exactly the seven actions`() {
+        // Nothing dropped, nothing duplicated: each action the bar carries is rendered exactly once,
+        // either as a bar IconButton or as a menu entry — never both, never neither. Six before T6b's
+        // split, seven since T10b added the annotations list (see the KDoc). Together with the counts
+        // below this is the whole partition claim.
         val bar = squashed(barText)
         val menu = squashed(menuText)
         visibleActions.forEach { (lambda, action) ->
@@ -148,11 +161,12 @@ class EpubReaderTopBarOverflowContractTest {
                 bar.contains("IconButton(onClick=$lambda"),
             )
         }
-        // Exactly three menu entries and exactly one trigger: the split adds the ⋮ and moves the
-        // three actions, it does not invent a seventh action or a second ⋮.
+        // Exactly four menu entries and exactly one trigger: the split adds the ⋮ and moves the
+        // low-frequency actions, it never invents a second ⋮ (and an action that found its way back
+        // into the bar would fail the "not a bar action" half above).
         assertEquals(
-            "the overflow menu must hold exactly the three moved actions",
-            3,
+            "the overflow menu must hold exactly the four moved actions",
+            4,
             Regex("DropdownMenuItem\\(").findAll(menuText).count(),
         )
         assertEquals(
@@ -190,18 +204,19 @@ class EpubReaderTopBarOverflowContractTest {
         // action, so a menu entry that only carried a contentDescription would be a blank row with a
         // hidden meaning.
         assertEquals(
-            "the overflow menu must hold exactly the three moved actions",
-            3,
+            "the overflow menu must hold exactly the four moved actions",
+            4,
             Regex("DropdownMenuItem\\(").findAll(menuText).count(),
         )
         assertEquals(
             "every menu entry must render a visible Text label",
-            3,
+            4,
             Regex("text=\\{Text\\(").findAll(squashed(menuText)).count(),
         )
         listOf(
             "R.string.epub_reader_bookmarks" to "the bookmark list",
             "R.string.epub_reader_search" to "in-book search",
+            "R.string.epub_reader_annotations" to "the annotations list",
         ).forEach { (id, action) ->
             assertTrue(
                 "the $action entry must show a visible labelled text",

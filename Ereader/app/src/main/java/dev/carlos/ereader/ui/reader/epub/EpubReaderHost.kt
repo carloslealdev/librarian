@@ -5,7 +5,13 @@
 package dev.carlos.ereader.ui.reader.epub
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.Context
+import android.os.Build
+import android.view.ActionMode
+import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,8 +25,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.carlos.ereader.R
 import dev.carlos.ereader.data.ReaderSettings
 import dev.carlos.ereader.model.Book
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,7 +41,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.readium.navigator.common.Decoration
+import org.readium.navigator.common.DecorationListener
 import org.readium.navigator.common.defaultInputListener
+import org.readium.navigator.web.reflowable.ReflowableWebDecorationLocation
 import org.readium.navigator.web.reflowable.ReflowableWebRendition
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionController
 import org.readium.navigator.web.reflowable.ReflowableWebRenditionFactory
@@ -69,6 +83,12 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
  *   walks the engine's iterator, because only this file has the open publication.
  * @param bookmarkState the S6 seam (M4/T6): filled here with the live position (for the button's icon
  *   state) and with the capture lambda a tap uses to bookmark exactly where the user is.
+ * @param annotationState the S10 seam (M6/T10b): filled here with the selection actions the text-selection
+ *   toolbar reports and with the annotation a tapped decoration belongs to. The chrome decides what to
+ *   store; this file is the only place with the live navigator that can read a selection.
+ * @param annotationEntries the stored highlights and notes of this book (already decoded and ordered by
+ *   the screen). Drawn here as Readium decorations, because rebuilding a decoration location from a
+ *   stored locator is a Readium operation.
  * @param onLocatorChanged receives the reading position as a Readium [Locator] when it is worth
  *   persisting (M4/T3): debounced while reading (a reflowable text reports a position on every scroll
  *   frame) and always once on exit. The callback decides *where* it goes; this file only decides
@@ -84,6 +104,8 @@ internal fun EpubReaderHost(
     navigationState: EpubNavigationState,
     searchState: EpubSearchState,
     bookmarkState: EpubBookmarkState,
+    annotationState: EpubAnnotationState,
+    annotationEntries: List<EpubAnnotationEntry>,
     onToggleChrome: () -> Unit,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
@@ -145,6 +167,8 @@ internal fun EpubReaderHost(
             navigationState = navigationState,
             searchState = searchState,
             bookmarkState = bookmarkState,
+            annotationState = annotationState,
+            annotationEntries = annotationEntries,
             onToggleChrome = onToggleChrome,
             onLocatorChanged = onLocatorChanged,
             modifier = modifier,
@@ -188,6 +212,8 @@ private fun ReadyRendition(
     navigationState: EpubNavigationState,
     searchState: EpubSearchState,
     bookmarkState: EpubBookmarkState,
+    annotationState: EpubAnnotationState,
+    annotationEntries: List<EpubAnnotationEntry>,
     onToggleChrome: () -> Unit,
     onLocatorChanged: (Locator) -> Unit,
     modifier: Modifier = Modifier,
@@ -389,6 +415,9 @@ private fun ReadyRendition(
                 searchJob = null
                 searchState.clearHandlers()
                 bookmarkState.clearHandlers()
+                // S10 (M6/T10b): a request left over would be handled by a screen whose book is closing,
+                // and an "activated" id would open a detail sheet over an empty reader.
+                annotationState.clearHandlers()
             }
         }
     }
@@ -424,6 +453,94 @@ private fun ReadyRendition(
         EpubChromeTapListener { currentOnToggleChrome.value() }
     }
 
+    // M6/T10b (S10): the stored highlights and notes, drawn as Readium decorations. Keyed on the decoded
+    // entries, so it runs when the rows change (a new highlight, a deleted one, an edited note) and never
+    // per frame; the tint carries the shape (plain highlight vs note, see EpubAnnotationTints) and the id
+    // is the Room row id, which is what a tap resolves back to.
+    LaunchedEffect(controller, annotationEntries) {
+        val navigator = controller ?: return@LaunchedEffect
+        navigator.decorations = annotationEntries.toDecorations()
+    }
+
+    // M6/T10b (S10): a tapped highlight opens its row. The event carries the rect and the offset of the
+    // tap (Readium 3.4, M6/L22) and this reader deliberately ignores them: the sheet is a modal surface
+    // (see EpubAnnotationDetailsSheet), and a popup anchored to a rect that can sit under the top bar, the
+    // slider or the anti-spoiler mask would be clamped away from the text it describes.
+    val decorationListener = remember(renditionState, annotationState) {
+        object : DecorationListener<ReflowableWebDecorationLocation> {
+            override fun onDecorationActivated(
+                event: DecorationListener.OnActivatedEvent<ReflowableWebDecorationLocation>,
+            ) {
+                // The id is the annotation row id (set where the decorations are built); anything that is
+                // not a number is not ours, so it is ignored instead of crashing.
+                event.decoration.id.value.toLongOrNull()?.let(annotationState::onDecorationActivated)
+            }
+        }
+    }
+
+    // M6/T10b (S10): the text-selection toolbar. Readium installs this callback on the WebView and
+    // delegates *every* text-selection callback to it (verified in the 3.4.0 bytecode, M6/L22), so the
+    // platform's own items are replaced rather than extended: EpubSelectionMenu is the whole menu, and
+    // Copy is reimplemented there rather than assumed.
+    //
+    // WHY the tap is handled here and not in the callback: reading the selection is a suspending call, and
+    // finishing the action mode makes Chromium unselect — so the selection is read first, and only then
+    // is the mode closed. The callback therefore reports the tap with the mode in hand.
+    val selectionContext = LocalContext.current.applicationContext
+    val onSelectionAction: (EpubSelectionAction, ActionMode) -> Unit = { action, mode ->
+        val navigator = controller
+        if (navigator == null) {
+            // The book is still opening (or already closing): there is no selection to read.
+            mode.finish()
+        } else {
+            scope.launch {
+                val selection = try {
+                    navigator.currentSelection()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    // A page that went away mid-selection reports nothing rather than failing the reader.
+                    null
+                }
+                mode.finish()
+
+                val text = selection?.text
+                if (selection != null && !text.isNullOrBlank()) {
+                    when (action) {
+                        // The platform's Copy, reimplemented: the custom callback replaced it.
+                        EpubSelectionAction.COPY -> copySelection(selectionContext, text)
+
+                        EpubSelectionAction.HIGHLIGHT, EpubSelectionAction.NOTE -> {
+                            val locator = selection.location.toLocator()
+                            val captured = EpubAnnotationSelection(
+                                locator = EpubLocatorJson.encode(locator),
+                                selectedText = text,
+                            )
+                            if (action == EpubSelectionAction.HIGHLIGHT) {
+                                annotationState.onSelectionAction(EpubAnnotationIntent.HIGHLIGHT, captured)
+                            } else {
+                                annotationState.onSelectionAction(EpubAnnotationIntent.NOTE, captured)
+                            }
+                            // S10: the selection has been captured, so the live one can go — the API
+                            // allows it (M6/L22) and leaving the page selected under the sheet that is
+                            // about to open would be two competing selections.
+                            navigator.clearSelection()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // `rememberUpdatedState` for the same reason as the chrome tap hook: the callback is remembered per
+    // rendition, and a recomposition must not leave it calling a stale lambda (a stale one could reach a
+    // navigator that has since been replaced).
+    val currentOnSelectionAction = rememberUpdatedState(onSelectionAction)
+    val textSelectionActionModeCallback = remember(renditionState, selectionContext) {
+        EpubTextSelectionActionModeCallback(selectionContext) { action, mode ->
+            currentOnSelectionAction.value(action, mode)
+        }
+    }
+
     ReflowableWebRendition(
         state = renditionState,
         modifier = modifier.fillMaxSize(),
@@ -431,7 +548,63 @@ private fun ReadyRendition(
             renditionState.controller,
             fallbackListener = chromeTapListener,
         ),
+        decorationListener = decorationListener,
+        textSelectionActionModeCallback = textSelectionActionModeCallback,
     )
+}
+
+/**
+ * The decoded annotations as Readium decorations, keyed by resource href (which is how the 3.4 decoration
+ * controller groups them, M6/L22).
+ *
+ * WHY a stored locator is decoded again here instead of travelling as a `Locator`: the rows come from Room
+ * as JSON — that is the whole persistence model — and the only value that survives a font, margin or screen
+ * change is the one Readium itself serialized. `ReflowableWebDecorationLocation(locator)` rebuilds the range
+ * from exactly that blob.
+ *
+ * A row whose locator no longer decodes is skipped: the list already dropped it (see
+ * [EpubAnnotations.entries]), and a decoration that cannot be built must not take the whole set down.
+ */
+private fun List<EpubAnnotationEntry>.toDecorations():
+    PersistentMap<String, PersistentList<Decoration<ReflowableWebDecorationLocation>>> {
+    val byHref = mutableMapOf<String, MutableList<Decoration<ReflowableWebDecorationLocation>>>()
+
+    for (entry in this) {
+        val locator = EpubLocatorJson.decode(entry.locator) ?: continue
+        // nullable: Readium rebuilds a range only from a locator that carries what it needs (the text
+        // quote of the selection), so an older or foreign blob can decode and still not be drawable.
+        val location = ReflowableWebDecorationLocation(locator) ?: continue
+        val decoration = Decoration<ReflowableWebDecorationLocation>(
+            // The row id as the decoration id: a tap arrives as this string, and it is what the detail
+            // sheet resolves against the list the screen already observes.
+            id = Decoration.Id(entry.id.toString()),
+            location = location,
+            style = Decoration.Style.Highlight(
+                tint = EpubAnnotationTints.of(entry.note),
+                // An inactive decoration is drawn but never reported as tapped, so every annotation has
+                // to be activatable — that tap is the only way to read a note or delete a highlight.
+                isActive = true,
+            ),
+        )
+        byHref.getOrPut(locator.href.toString()) { mutableListOf() }.add(decoration)
+    }
+
+    return byHref.mapValues { (_, decorations) -> decorations.toPersistentList() }.toPersistentMap()
+}
+
+/**
+ * S10's Copy, reimplemented because the custom selection callback replaces the platform's items.
+ *
+ * The feedback matters: from API 33 the system shows its own "copied" toast, and below that a Copy that
+ * answers nothing reads as a button that did not work.
+ */
+private fun copySelection(context: Context, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), text))
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.epub_reader_selection_copied, Toast.LENGTH_SHORT).show()
+    }
 }
 
 /**
