@@ -121,9 +121,9 @@ data class EpubReadingPositionUpdate(
  * a position.
  *
  * WHAT is deliberately missing:
- * - The M6 cascade from deleting a book to its bookmarks (see the TODO(M6) in `BookmarkEntity`):
- *   deleting a book is an M6 flow and does not exist yet, so the cascade would be code nobody can
- *   reach.
+ * - The UI of deleting a book (M6/T15, S14 delivered the DATA half only: `BookRepository.deleteBook` deletes the
+ *   document, then the row, its bookmarks and its annotations in one transaction, then prunes the cover). The
+ *   screen that offers it is the follow-up slice, so there is nothing to reach from here yet.
  * - M6 owns reading settings *outside* the reader. The brightness effect is scoped to this screen on
  *   purpose: dimming the window is a property of reading. R17's "keep screen on" (M6/T5, S5) lives in the
  *   same sheet, backed by the same global preference the PDF reader's settings sheet edits.

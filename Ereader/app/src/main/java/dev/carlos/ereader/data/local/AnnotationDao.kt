@@ -51,10 +51,13 @@ abstract class AnnotationDao {
     /**
      * Deletes every annotation of [bookId].
      *
-     * Nothing calls this yet — the same situation as [BookmarkDao.deleteForBook]: it belongs to the
-     * "delete a book" flow, which does not exist yet and is tracked as S14/T15 debt (TODO(M6) in
-     * [AnnotationEntity]). It exists here, rather than being written later, so that the cascade has one
-     * obvious, already-reviewed statement to call, next to the table it touches.
+     * Called by the cascade that owns a book's whole lifetime: `BookRepository.deleteBook` (M6/T15, S14, inside
+     * the same transaction that removes the `books` row) and `BookRepository.replaceAll` for the books a rescan
+     * finds missing — the same pair that calls [BookmarkDao.deleteForBook]. It sits next to the table it touches
+     * for the same reason: one place to look when the question is "who deletes annotations?".
+     *
+     * WHY not a chunked variant like [BookDao.deleteByIds]: one statement binds one variable (the book id), so
+     * there is no bound-variable ceiling to work around.
      */
     @Query("DELETE FROM annotations WHERE bookId = :bookId")
     abstract suspend fun deleteForBook(bookId: String)

@@ -5,6 +5,7 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeBookDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,7 +155,7 @@ class BookRepositoryReadingStatusTest {
  * The shared event log ("page:7", "status:FINISHED") is what makes the ordering assertion readable:
  * three different write kinds travelling through one consumer.
  */
-private class RecordingStatusDao : BookDao() {
+private class RecordingStatusDao : FakeBookDao() {
 
     data class StatusWrite(val bookId: String, val readingStatus: String?)
 

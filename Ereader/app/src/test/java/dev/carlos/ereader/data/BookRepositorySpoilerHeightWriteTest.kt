@@ -5,6 +5,7 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeBookDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +68,7 @@ class BookRepositorySpoilerHeightWriteTest {
 }
 
 /** Records spoiler-height writes; mirrors the recording style of BookRepositoryPositionWriteTest. */
-private class RecordingSpoilerDao : BookDao() {
+private class RecordingSpoilerDao : FakeBookDao() {
 
     /** (heightFraction, bookId) in the order the single writer applied them. */
     val writes = mutableListOf<Pair<Float, String>>()

@@ -5,6 +5,7 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeBookDao
 import dev.carlos.ereader.model.BookFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +160,7 @@ class ReadingStatusRescanTest {
  * `replaceAll` itself is the production implementation (inherited, not overridden), which is the
  * point: the test exercises the code path a rescan takes.
  */
-private class InMemoryBookDao : BookDao() {
+private class InMemoryBookDao : FakeBookDao() {
 
     val rows = LinkedHashMap<String, BookEntity>()
 

@@ -11,6 +11,7 @@ import dev.carlos.ereader.data.local.MIGRATION_4_5
 import dev.carlos.ereader.data.local.MIGRATION_5_6
 import dev.carlos.ereader.data.local.MIGRATION_6_7
 import dev.carlos.ereader.data.scan.LibraryScanner
+import dev.carlos.ereader.data.scan.SafeDocumentDeleter
 
 /**
  * Manual dependency injection: a plain object graph created once per app process.
@@ -65,10 +66,12 @@ class AppContainer(context: Context) {
 
     /** Room + scanner: the library data the screens observe (S2, S5). */
     val bookRepository: BookRepository = BookRepository(
-        bookDao = database.bookDao(),
-        bookmarkDao = database.bookmarkDao(),
-        annotationDao = database.annotationDao(),
+        // The DATABASE, not the three DAOs (M6/T15, S14): deleting a book has to span `books`, `bookmarks` and
+        // `annotations` in one transaction, and only the database owner can open that (room-ktx
+        // `withTransaction`). It also supplies the real file deleter and the cover prune from the same objects.
+        database = database,
         scanner = libraryScanner,
+        documentDeleter = SafeDocumentDeleter(appContext),
     )
 
     /**

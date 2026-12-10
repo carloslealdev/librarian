@@ -7,6 +7,7 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeBookDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -223,7 +224,7 @@ internal object NoAnnotations : AnnotationDao() {
 }
 
 /** A [BookDao] that stores nothing: these tests are about annotations. */
-private class AnnotationNoBooks : BookDao() {
+private class AnnotationNoBooks : FakeBookDao() {
     override fun observeAll(): Flow<List<BookEntity>> = flowOf(emptyList())
 
     override suspend fun allBooks(): List<BookEntity> = emptyList()

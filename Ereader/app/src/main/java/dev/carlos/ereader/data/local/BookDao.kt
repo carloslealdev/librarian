@@ -116,8 +116,47 @@ abstract class BookDao {
     @Query("SELECT id, readingStatus FROM books")
     abstract fun observeReadingStatuses(): Flow<List<BookReadingStatusRow>>
 
-    @Query("DELETE FROM books WHERE id NOT IN (:keepIds)")
-    abstract suspend fun deleteMissing(keepIds: List<String>)
+    /**
+     * Deletes exactly the rows named in [ids] (M6/T15, S14) — one positive list, never a complement.
+     *
+     * WHY the caller chunks instead of widening the statement: each id is a bound SQL variable, and SQLite
+     * refuses a statement with more than 999 of them. [deleteMissing] therefore splits its work into
+     * statements of [DELETE_CHUNK_SIZE] ids. Chunking a `NOT IN` list instead would delete everything a
+     * chunk does not name, i.e. the whole library on the first chunk.
+     *
+     * WHY this is `abstract` and not a throwing default body (the shape used for DAO helpers that tests do
+     * not need): Room only generates SQL for **abstract** query functions — verified against room-compiler
+     * 2.8.5's own codegen, which emits no override at all for a concrete `@Query` function, so a default body
+     * here would leave production throwing at the first rescan that has something to delete. Test fakes get
+     * the loud default from `FakeBookDao` in the test sources instead, one level down from the contract.
+     */
+    @Query("DELETE FROM books WHERE id IN (:ids)")
+    abstract suspend fun deleteByIds(ids: List<String>)
+
+    /** Deletes the row with [id]; a row that is already gone is not an error (M6/T15, S14). */
+    @Query("DELETE FROM books WHERE id = :id")
+    abstract suspend fun deleteById(id: String)
+
+    /**
+     * Deletes the books that are in the table but not in [keepIds] — the "this file disappeared from the
+     * folder" half of a rescan (M6/T15, S14/R26).
+     *
+     * WHY it reads the ids instead of issuing `DELETE ... WHERE id NOT IN (:keepIds)`: that single statement
+     * binds one variable per kept book, and SQLite's ceiling is 999 — a library of 1,000+ books (PRD R26)
+     * made every rescan throw. Reading the ids first and deleting the difference in positive chunks keeps
+     * every statement small and cannot over-delete: a chunk names only ids that must go.
+     *
+     * WHY the whole-table read is acceptable: it is one row per book at 1,000+ books, which is far cheaper than
+     * the per-file SAF work the same rescan just did. [allBooks] is the existing read for exactly this shape (see
+     * its KDoc). It is the second full read of the same replace — [replaceAll] already read the table to merge
+     * reading state — and the alternative (threading the ids through) would change that signature for a cost that
+     * is dwarfed by the scan itself.
+     */
+    open suspend fun deleteMissing(keepIds: List<String>) {
+        val keep = keepIds.toSet()
+        val stale = allBooks().map { it.id }.filterNot { it in keep }
+        stale.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> deleteByIds(chunk) }
+    }
 
     @Query("DELETE FROM books")
     abstract suspend fun clearAll()
@@ -136,8 +175,10 @@ abstract class BookDao {
      * Bookmarks survive it because this function only ever touches `books` (M4/T6, S6): they live in
      * their own table keyed by the same stable book id (`BookmarkDao`), so a rescan — which reads and
      * writes *books* rows only — cannot reach them. That is a property of this statement list, not an
-     * accident of the merge: no `DELETE FROM bookmarks` may ever be added here, and a book that
-     * disappears from the folder keeps its rows until M6 owns the cascade.
+     * accident of the merge: no `DELETE FROM bookmarks` may ever be added here. The cascade for a book that
+     * disappeared is owned one level up, by `BookRepository.replaceAll` (M6/T15, S14), inside the same
+     * database transaction — not here, where it could not reach the sibling tables transactionally via a DAO
+     * annotation.
      */
     @Transaction
     open suspend fun replaceAll(books: List<BookEntity>) {
@@ -148,5 +189,15 @@ abstract class BookDao {
             upsertAll(books.map { mergeReadingState(it, existingById[it.id]) })
             deleteMissing(books.map { it.id })
         }
+    }
+
+    companion object {
+        /**
+         * How many ids one `DELETE ... WHERE id IN (...)` statement may carry (M6/T15, S14).
+         *
+         * 900 keeps a margin under SQLite's 999 bound-variable ceiling (`SQLITE_MAX_VARIABLE_NUMBER`), so the
+         * chunking never depends on the engine's exact limit being what we think it is.
+         */
+        const val DELETE_CHUNK_SIZE: Int = 900
     }
 }

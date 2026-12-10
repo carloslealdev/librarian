@@ -22,13 +22,15 @@ data class BookmarkEntity(
     /**
      * The book this bookmark belongs to: [BookEntity.id], the stable hash of the file's SAF URI.
      *
-     * TODO(M6): deleting a book should delete its bookmarks. That cascade belongs to the M6 "delete a
-     * book" flow, which does not exist yet; until then the rows of a removed book stay here (harmless —
-     * nothing lists them, because nothing opens that book again) rather than being deleted by a scan
-     * that only knows about files.
+     * The cascade is owned by [dev.carlos.ereader.data.BookRepository.deleteBook] and by its `replaceAll`
+     * counterpart (M6/T15, S14): deleting a book, or a rescan that finds its file gone, calls
+     * [BookmarkDao.deleteForBook] inside the same transaction that removes the `books` row. Before T15 the
+     * rows of a removed book stayed here (harmless — nothing listed them, because nothing opens that book
+     * again) rather than being deleted by a scan that only knows about files.
      *
      * Deliberately *not* a foreign key: Room would then need `onDelete = CASCADE` to be honest about
-     * book deletion, and that is an M6 change too. A plain column keeps this migration (v3 -> v4) one
+     * book deletion, which is owned in Kotlin by the repository (M6/T15, S14) inside one database
+     * transaction that also spans the sibling tables. A plain column keeps this migration (v3 -> v4) one
      * additive `CREATE TABLE` with no rebuild of `books`.
      */
     val bookId: String,

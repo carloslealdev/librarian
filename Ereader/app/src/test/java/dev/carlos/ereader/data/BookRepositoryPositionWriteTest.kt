@@ -5,6 +5,7 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeBookDao
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -274,7 +275,7 @@ private class NoBookmarks : BookmarkDao() {
  * Both write kinds (the PDF page and the EPUB locator) are recorded, plus one shared event log, so a
  * test can assert that they really do travel through the same ordered consumer.
  */
-private class RecordingDao : BookDao() {
+private class RecordingDao : FakeBookDao() {
 
     data class Position(
         val bookId: String,

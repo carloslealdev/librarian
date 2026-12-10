@@ -2,12 +2,14 @@ package dev.carlos.ereader.data
 
 import android.net.Uri
 import android.util.Log
+import androidx.room.withTransaction
 import dev.carlos.ereader.data.local.AnnotationDao
 import dev.carlos.ereader.data.local.AnnotationEntity
 import dev.carlos.ereader.data.local.BookDao
 import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.EreaderDatabase
 import dev.carlos.ereader.data.scan.LibraryScanner
 import dev.carlos.ereader.data.scan.ScanResult
 import dev.carlos.ereader.model.Book
@@ -77,24 +79,58 @@ class BookRepository internal constructor(
      * tests have to exercise. Production keeps the default; tests observe what was reported.
      */
     private val logWriteFailure: (Exception) -> Unit = ::logPositionWriteFailure,
+    /**
+     * Runs [block] as one database transaction (M6/T15, S14).
+     *
+     * WHY it is a seam and not `@Transaction` on a DAO function: a deleting book touches three tables owned by
+     * three DAOs, and `@Transaction` only spans the DAO it is declared on. The production implementation is
+     * room-ktx's `withTransaction` (see the secondary constructor); the default runs the block inline, so the
+     * repository's JVM tests need no database and still observe the transaction boundary themselves.
+     */
+    private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
+    /**
+     * Deletes the *file* of a book (M6/T15, S14); true means "the document no longer exists"
+     * ([DocumentDeleter]).
+     *
+     * WHY the default **refuses** (`false`) instead of doing nothing successfully: a wrongly wired graph must
+     * never delete stored rows while the file is still in the folder — that is the one order that loses reading
+     * state the next rescan would otherwise restore. A default that refuses makes the mis-wiring visible as a
+     * book that cannot be deleted, instead of as data loss.
+     */
+    private val deleteDocument: suspend (String) -> Boolean = { false },
+    /**
+     * Deletes cached cover JPEGs whose book id is no longer in the library, returning how many files went
+     * (M6/T15, S14; [LibraryScanner.pruneCovers]).
+     *
+     * The default prunes nothing: the files live behind `Context.filesDir`, which a JVM test does not have, and
+     * a missing prune is a stale cache file, never a data loss.
+     */
+    private val pruneCovers: (Set<String>) -> Int = { 0 },
 ) {
 
     /**
-     * Production wiring (see [AppContainer]): the app has exactly one scanner, so the seam above
-     * stays internal and every caller keeps passing a [LibraryScanner].
+     * Production wiring (see [AppContainer]): the graph owns one database, one scanner and one document deleter,
+     * so the seams above stay internal and every caller keeps passing real collaborators.
+     *
+     * WHY the database rather than three DAOs (M6/T15, S14): the transaction that spans `books`, `bookmarks` and
+     * `annotations` can only be opened by something that owns the connection — that is `RoomDatabase.withTransaction`
+     * (room-ktx), which needs the database itself. The DAOs still come from the same object, so nothing is
+     * duplicated.
      */
     constructor(
-        bookDao: BookDao,
-        bookmarkDao: BookmarkDao,
-        annotationDao: AnnotationDao,
+        database: EreaderDatabase,
         scanner: LibraryScanner,
+        documentDeleter: DocumentDeleter,
         writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     ) : this(
-        bookDao = bookDao,
-        bookmarkDao = bookmarkDao,
-        annotationDao = annotationDao,
+        bookDao = database.bookDao(),
+        bookmarkDao = database.bookmarkDao(),
+        annotationDao = database.annotationDao(),
         scanLibrary = { treeUri -> scanner.scan(treeUri) },
         writeScope = writeScope,
+        runInTransaction = { block -> database.withTransaction { block() } },
+        deleteDocument = { uri -> documentDeleter.delete(uri) },
+        pruneCovers = { keepIds -> scanner.pruneCovers(keepIds) },
     )
 
     /**
@@ -238,9 +274,80 @@ class BookRepository internal constructor(
         return result
     }
 
-    /** Publishes a completed scan result to the database (atomic replace, reading state preserved). */
+    /**
+     * Publishes a completed scan result to the database (atomic replace, reading state preserved) and cleans up
+     * after the books that disappeared (M6/T15, S14).
+     *
+     * One transaction covers the whole pass — the library replace **and** the child cleanup — so no reader can
+     * observe a replaced library whose orphan bookmarks and annotations are still there (they would point at a
+     * book that no longer exists, and the next scan of the same file would show highlights the user cannot
+     * explain).
+     *
+     * The keep set for everything downstream is read from the table **after** the replace, never from
+     * [entities] alone: that is what makes "survived" mean "is a book right now", which is also the condition for
+     * a cover file to be kept ([pruneCovers]). The empty-scan path needs no special case: `clearAll` inside
+     * [BookDao.replaceAll] leaves nothing behind, so every stored id counts as disappeared and every cover as
+     * orphaned.
+     */
     suspend fun replaceAll(entities: List<BookEntity>) {
-        bookDao.replaceAll(entities)
+        var liveIds: Set<String> = emptySet()
+        runInTransaction {
+            val before = bookDao.allBooks().map { it.id }.toSet()
+            bookDao.replaceAll(entities)
+            liveIds = bookDao.allBooks().map { it.id }.toSet()
+            // The cascade for every book that left the library (S14): same statements the single-book delete uses.
+            (before - liveIds).forEach { bookId ->
+                bookmarkDao.deleteForBook(bookId)
+                annotationDao.deleteForBook(bookId)
+            }
+        }
+        // Outside the transaction: the files are not part of it, and a failed prune must not undo a good replace.
+        pruneCovers(liveIds)
+    }
+
+    /**
+     * Deletes one book from the library: its file, its row, its bookmarks, its annotations and its cover
+     * (M6/T15, S14).
+     *
+     * **The order is load-bearing** and is the reason this lives in the repository instead of a DAO:
+     *  1. the document is deleted **first**. If the file cannot be deleted, nothing stored changes and the
+     *     result is [DeleteBookResult.FileNotDeleted] — a book that stays in the library must keep its reading
+     *     position, bookmarks and highlights, and deleting the row while the file stays would make the next
+     *     rescan resurrect the book with all of that gone;
+     *  2. only then the row, its bookmarks and its annotations are deleted **in one transaction**
+     *     ([runInTransaction]). `@Transaction` on a DAO would only span that DAO's table, so the cascade needs
+     *     the database-level transaction — a half-applied delete would leave bookmarks pointing at a book that
+     *     no longer exists;
+     *  3. the cover cache is pruned last, from the ids that still exist, so `<id>.jpg` of the deleted book goes
+     *     and no live book's cover is touched.
+     *
+     * The reverse failure is accepted and documented: if the stored delete fails after the file was removed, the
+     * row survives without its file ([DeleteBookResult.StorageFailed]). A later rescan reconciles it, and the
+     * alternative order would have lost reading state that no rescan can bring back.
+     */
+    suspend fun deleteBook(book: Book): DeleteBookResult {
+        if (!deleteDocument(book.uri)) {
+            return DeleteBookResult.FileNotDeleted(reason = "the document could not be deleted: ${book.uri}")
+        }
+        return try {
+            // Read inside the transaction: the ids the prune must keep are the ones left after this delete, and
+            // reading them on the same connection keeps them consistent with the commit above.
+            var liveIds: Set<String> = emptySet()
+            runInTransaction {
+                bookDao.deleteById(book.id)
+                bookmarkDao.deleteForBook(book.id)
+                annotationDao.deleteForBook(book.id)
+                liveIds = bookDao.allBooks().map { it.id }.toSet()
+            }
+            pruneCovers(liveIds)
+            DeleteBookResult.Deleted
+        } catch (cancellation: CancellationException) {
+            // A cancelled delete (the screen went away) must not be reported as a storage failure: Kotlin
+            // cancellation is control flow, and swallowing it would break structured concurrency.
+            throw cancellation
+        } catch (error: Exception) {
+            DeleteBookResult.StorageFailed(reason = error.message ?: error.toString())
+        }
     }
 
     /**

@@ -39,10 +39,13 @@ abstract class BookmarkDao {
     /**
      * Deletes every bookmark of [bookId].
      *
-     * Nothing in T6 calls this: it belongs to the M6 "delete a book" flow, which owns the decision to
-     * take a book's bookmarks with it (TODO(M6) in [BookmarkEntity]). It exists here — rather than
-     * being written later — so that the cascade has one obvious, already-reviewed statement to call,
-     * next to the table it touches.
+     * Called by the cascade that owns a book's whole lifetime: `BookRepository.deleteBook` (M6/T15, S14, inside
+     * the same transaction that removes the `books` row) and `BookRepository.replaceAll` for the books a rescan
+     * finds missing. It exists here, next to the table it touches, so the cascade has one obvious, already-reviewed
+     * statement to call — and one place to look when the question is "who deletes bookmarks?".
+     *
+     * WHY not a chunked variant like [BookDao.deleteByIds]: one statement binds one variable (the book id), so
+     * there is no SQLite bound-variable ceiling to work around.
      */
     @Query("DELETE FROM bookmarks WHERE bookId = :bookId")
     abstract suspend fun deleteForBook(bookId: String)

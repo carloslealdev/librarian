@@ -26,16 +26,17 @@ data class AnnotationEntity(
     /**
      * The book this annotation belongs to: [BookEntity.id], the stable hash of the file's SAF URI.
      *
-     * TODO(M6): deleting a book should delete its annotations, exactly like the bookmarks debt in
-     * [BookmarkEntity]. That cascade belongs to the M6/M7 "delete a book" flow, which does not exist yet
-     * (S14/T15 owns it); until then the rows of a removed book stay here — harmless, because nothing
-     * lists them: nothing opens that book again, and an annotation can only be reached through the
-     * reader's sheet of the book it belongs to.
+     * The cascade is owned by [dev.carlos.ereader.data.BookRepository.deleteBook] and by its `replaceAll`
+     * counterpart (M6/T15, S14), exactly like the bookmarks cascade in [BookmarkEntity]: both per-book
+     * deletes run inside the same database transaction that removes the `books` row. Before T15 the rows of
+     * a removed book stayed here — harmless, because nothing lists them (an annotation can only be reached
+     * through the reader's sheet of the book it belongs to).
      *
      * Deliberately *not* a foreign key, the same reasoning as [BookmarkEntity]: Room would then need
-     * `onDelete = CASCADE` to be honest about book deletion, which is a flow that does not exist yet,
-     * and a plain column keeps this migration (v6 -> v7) one additive `CREATE TABLE` with no rebuild of
-     * `books`. The hook the cascade will call is [AnnotationDao.deleteForBook].
+     * `onDelete = CASCADE` to be honest about book deletion, which is owned in Kotlin by the repository
+     * inside a transaction that spans the sibling tables, and a plain column keeps this migration (v6 ->
+     * v7) one additive `CREATE TABLE` with no rebuild of `books`. The statement the cascade calls is
+     * [AnnotationDao.deleteForBook].
      */
     val bookId: String,
     /**

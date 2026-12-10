@@ -250,7 +250,7 @@ private class ProbeAnnotationDao : AnnotationDao() {
     override suspend fun deleteForBook(bookId: String) = Unit
 }
 
-private class ProbeNoBooks : BookDao() {
+private class ProbeNoBooks : FakeBookDao() {
     override fun observeAll(): Flow<List<BookEntity>> = flowOf(emptyList())
     override suspend fun allBooks(): List<BookEntity> = emptyList()
     override suspend fun upsertAll(books: List<BookEntity>) = Unit

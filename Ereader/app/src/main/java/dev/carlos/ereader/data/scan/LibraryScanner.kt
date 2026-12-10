@@ -252,7 +252,7 @@ class LibraryScanner(
         null // No cover is a cosmetic loss; the book itself is still valid.
     }
 
-    private fun coverFile(id: String): File = File(coverDir, "$id.jpg")
+    private fun coverFile(id: String): File = File(coverDir, "$id$COVER_EXTENSION")
 
     /** Lists a folder, converting a provider failure (revoked grant, deleted folder) to a warning. */
     private fun listChildren(dir: DocumentFile, warnings: MutableList<String>): Array<DocumentFile>? = try {
@@ -271,9 +271,30 @@ class LibraryScanner(
     /** Human-readable folder name for warnings: the last path segment of the tree URI. */
     private fun folderLabel(uri: Uri): String = uri.lastPathSegment ?: uri.toString()
 
+    /**
+     * Deletes cached cover files whose book is no longer in the library (M6/T15, S14 "prune orphan cover
+     * JPEGs").
+     *
+     * Runs after a replace ([dev.carlos.ereader.data.BookRepository.replaceAll]) and after a single book is
+     * deleted: a book that leaves the library leaves its `<id>.jpg` behind, and the cache folder would otherwise
+     * grow by one thumbnail per book the user ever had. The keep set comes from the surviving rows, never from
+     * the scan result alone, so a cover of a book that survived is never a candidate.
+     *
+     * WHY it is a thin delegation to [pruneCoverFiles]: `LibraryScanner` needs a `Context` (that is where
+     * `coverDir` comes from) and JVM tests have none, so the file rule lives in a function they can call with a
+     * temporary directory.
+     *
+     * @return how many files were deleted. Best effort: a file that cannot be deleted is simply left for the
+     * next pass (the same "cache is cosmetic" rule the scan follows when it fails to write a cover).
+     */
+    fun pruneCovers(keepBookIds: Set<String>): Int = pruneCoverFiles(coverDir, keepBookIds)
+
     companion object {
         /** Cover cache folder inside `filesDir` (see the KDoc on [scan] for why not cacheDir). */
         const val COVERS_DIR_NAME: String = "covers"
+
+        /** The cover naming convention: one `<book id>.jpg` per book ([coverFile]). */
+        const val COVER_EXTENSION: String = ".jpg"
 
         /** Thumbnail width: cards are ~160dp wide, so 320px stays sharp on a 2x screen. */
         private const val COVER_WIDTH_PX = 320
@@ -281,4 +302,38 @@ class LibraryScanner(
         private const val TEMP_FILE_PREFIX = "scan-"
         private const val TEMP_FILE_SUFFIX = ".epub"
     }
+}
+
+/**
+ * Deletes orphan cover files in [dir]: `<book id>.jpg` entries whose id is not in [keepBookIds]
+ * (M6/T15, S14).
+ *
+ * The rule in one sentence: **only a `*.jpg` regular file whose name without the extension is not in the keep
+ * set is deleted**, and everything else in the folder is left alone.
+ *
+ * WHY so narrow — the two ways an "orphan cleanup" eats user data:
+ *  - deleting the *directory* (`deleteRecursively`) would take the covers of live books with it, which is why
+ *    this walks entries and deletes one file at a time, and why a non-`.jpg` entry (a future index, a temp file,
+ *    a directory named `x.jpg`) is skipped;
+ *  - deleting by "not mentioned in this scan" instead of "not a book in the library" would delete the cover of
+ *    every book a single failed scan missed, so the keep set is [keepBookIds] — the surviving rows.
+ *
+ * The `*.jpg` match is case-sensitive on purpose: the cache writes exactly [LibraryScanner.COVER_EXTENSION] (the
+ * bytes inside may be any image format, but the name is the app's own convention), so anything else is not ours
+ * to delete.
+ *
+ * @return how many files were deleted. Best effort, like the rest of the cover cache: a file that cannot be
+ * deleted stays until the next pass instead of failing the caller.
+ */
+internal fun pruneCoverFiles(dir: File, keepBookIds: Set<String>): Int {
+    val entries = dir.listFiles() ?: return 0
+    var deleted = 0
+    entries.forEach { file ->
+        // A directory named `cover.jpg` is not a cover: it is somebody else's entry.
+        if (!file.isFile) return@forEach
+        if (!file.name.endsWith(LibraryScanner.COVER_EXTENSION)) return@forEach
+        if (file.nameWithoutExtension in keepBookIds) return@forEach
+        if (file.delete()) deleted++
+    }
+    return deleted
 }
