@@ -202,8 +202,28 @@ class SettingsContractTest {
         assertTrue("the bar never reads library_settings", library.contains("R.string.library_settings)"))
         // The ⋮ and its reason are gone (see the test above).
         assertFalse(
-            "the retired ⋮ string must not linger",
+            "the retired  string must not linger",
             xml.contains("<string name=\"library_more_options\">"),
+        )
+    }
+
+    @Test
+    fun `the library screen carries exactly the known icons`() {
+        // ADV-2 pin (T12 verification): the gear could be joined by another action unnoticed (a sixth bar
+        // action does not fit 360dp — the T6b/S20 lesson). The bar's persistent action set is exactly:
+        // search, filter, rescan, layout toggle (ViewList/GridView) and the Settings gear; Close/Clear
+        // belong to the search field, Check to the status long-press menu, and Warning/MenuBook/FolderOpen
+        // to the empty/error states. Any new icon forces a deliberate update of this set (S20 precedent).
+        val library = text("ui/library/LibraryScreen.kt")
+        val icons = Regex("Icons\\.Filled\\.[A-Za-z]+").findAll(library).map { it.value.substringAfter("Icons.Filled.") }
+            .toSortedSet()
+        assertEquals(
+            "the icon set changed — update this tripwire deliberately if the UI really grew",
+            sortedSetOf(
+                "Check", "Clear", "Close", "FilterList", "FolderOpen", "GridView",
+                "MenuBook", "Refresh", "Search", "Settings", "ViewList", "Warning",
+            ),
+            icons,
         )
     }
 }

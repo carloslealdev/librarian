@@ -51,6 +51,30 @@ class ThemeWiringContractTest {
     private fun String.count(needle: String): Int = windowed(needle.length).count { it == needle }
 
     @Test
+    fun `the theme wrapper is applied only at the root and in previews`() {
+        // ADV-1 pin (T12 verification, its mutation M9 proved the gap): a nested `EreaderTheme { }` inside a
+        // screen paints that screen from its own idea of the mode — nav bar, dialogs and other screens would
+        // disagree with it — and such a nesting compiled and kept the whole suite green. The wrapper may
+        // appear in MainActivity.kt (the single root) and inside @Preview functions only.
+        val offenders = mutableListOf<String>()
+        val call = Regex("EreaderTheme\\s*[{(]") // BOTH call forms: `EreaderTheme(...)` and `EreaderTheme { }`
+        mainSources()
+            .filterKeys { !it.contains("/ui/theme/") }
+            .forEach { (path, content) ->
+                val lines = content.lines()
+                lines.forEachIndexed { index, line ->
+                    if (!call.containsMatchIn(line)) return@forEachIndexed
+                    val funIndex = (index downTo 0).firstOrNull { lines[it].contains("fun ") } ?: -1
+                    val header =
+                        if (funIndex >= 0) lines.subList(maxOf(0, funIndex - 3), funIndex + 1).joinToString("\n") else ""
+                    val inPreview = path.endsWith("MainActivity.kt") || header.contains("@Preview")
+                    if (!inPreview) offenders += "${path.substringAfter("/dev/carlos/ereader/")}:line ${index + 1}"
+                }
+            }
+        assertEquals("EreaderTheme( outside the root or a preview", emptyList<String>(), offenders)
+    }
+
+    @Test
     fun `the whole app is painted from one preference read at the root`() {
         val activity = text("MainActivity.kt")
 
