@@ -38,7 +38,10 @@ class AccessibilityContractTest {
 
         mainSources().forEach { (path, source) ->
             callBlocks(source, "IconButton(").forEach { (line, block) ->
-                if (!block.contains("contentDescription = stringResource(")) {
+                // The needle has to be found in CODE. `// contentDescription = stringResource(…)` inside
+                // an unlabelled block used to satisfy this rule while the button still had no name (the
+                // T13 verification's M3b mutation), so comments are removed before the match.
+                if (!stripComments(block).contains("contentDescription = stringResource(")) {
                     unlabelled += "$path:$line"
                 }
             }
@@ -248,6 +251,39 @@ class AccessibilityContractTest {
             val line = source.substring(0, index).count { it == '\n' } + 1
             blocks += line to source.substring(open, minOf(end + 1, source.length))
         }
+    }
+
+    /**
+     * [source] with its comments removed.
+     *
+     * WHY a source-grep rule needs this: the text it looks for can appear in a comment. `//
+     * contentDescription = stringResource(R.string.x)` written inside an unlabelled `IconButton` block
+     * satisfied the label rule while the button still had no name (the T13 verification's M3b mutation), so
+     * the needle is matched against code only. Both `//` line comments and `/* … */` blocks are stripped;
+     * string literals are not special-cased because no string in this app contains a comment marker.
+     */
+    private fun stripComments(source: String): String {
+        val code = StringBuilder()
+        var index = 0
+        while (index < source.length) {
+            val blockStart = source.indexOf("/*", index)
+            if (blockStart < 0) {
+                code.append(source, index, source.length)
+                break
+            }
+            code.append(source, index, blockStart)
+            val blockEnd = source.indexOf("*/", blockStart + 2)
+            if (blockEnd < 0) break
+            index = blockEnd + 2
+            // A space keeps two tokens from fusing into one when the comment separated them.
+            code.append(' ')
+        }
+        return code.lineSequence()
+            .map { line ->
+                val lineComment = line.indexOf("//")
+                if (lineComment < 0) line else line.substring(0, lineComment)
+            }
+            .joinToString("\n")
     }
 
     /** Index of the bracket that closes the one at [openIndex]. */

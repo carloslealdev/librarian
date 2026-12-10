@@ -3,8 +3,10 @@ package dev.carlos.ereader.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import dev.carlos.ereader.ui.reader.epub.EpubAnnotationTints
+import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerGeometry
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerPalette
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerPreset
+import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerStyle
 import java.io.File
 import java.util.Locale
 import kotlin.math.pow
@@ -61,8 +63,15 @@ class ThemeContrastTest {
         ColorPair("$label / secondary text and icons", s.onSurfaceVariant, s.surface, Role.TEXT),
         ColorPair("$label / secondary text on a variant surface", s.onSurfaceVariant, s.surfaceVariant, Role.TEXT),
         // Sheets and dialogs (sort & filter, bookmarks, annotations, backup, note editor) paint their
-        // body on the high container, not on `surface`.
+        // body on the high container, not on `surface`, and their supporting lines use the secondary ink
+        // there — two pairs, not one (the T13 verification measured the second one independently).
         ColorPair("$label / sheet and dialog text", s.onSurface, s.surfaceContainerHigh, Role.TEXT),
+        ColorPair(
+            "$label / sheet secondary text on the sheet container",
+            s.onSurfaceVariant,
+            s.surfaceContainerHigh,
+            Role.TEXT,
+        ),
         ColorPair("$label / filled button label", s.onPrimary, s.primary, Role.TEXT),
         ColorPair("$label / secondary button label", s.onSecondary, s.secondary, Role.TEXT),
         ColorPair("$label / tertiary button label", s.onTertiary, s.tertiary, Role.TEXT),
@@ -71,9 +80,17 @@ class ThemeContrastTest {
         // ReadingStatusBadge (S9) is `onSecondaryContainer` on `secondaryContainer`.
         ColorPair("$label / reading status badge", s.onSecondaryContainer, s.secondaryContainer, Role.TEXT),
         // BookCover's fallback letter when no cover JPEG exists (EPUB uses the primary containers, PDF
-        // the tertiary ones).
+        // a tertiary one). The letter itself is painted `onPrimaryContainer` on BOTH formats — see the
+        // dedicated probe below, which measures that pair and pins the source.
         ColorPair("$label / epub cover letter", s.onPrimaryContainer, s.primaryContainer, Role.TEXT),
-        ColorPair("$label / pdf cover letter", s.onTertiaryContainer, s.tertiaryContainer, Role.TEXT),
+        // Kept measured although nothing paints it today: it is the pairing the PDF letter would switch to
+        // if the cover used its own container's ink, and the scheme offers no guarantee about it.
+        ColorPair(
+            "$label / pdf cover letter in its container's ink",
+            s.onTertiaryContainer,
+            s.tertiaryContainer,
+            Role.TEXT,
+        ),
         // The "unsupported file" glyph on that same fallback cover is an icon, so it is a UI component.
         ColorPair(
             "$label / unsupported book glyph on the epub cover",
@@ -103,6 +120,41 @@ class ThemeContrastTest {
     @Test
     fun `the dark app theme clears WCAG AA`() {
         assertPairs(appThemePairs("dark theme", DarkColorScheme))
+    }
+
+    /**
+     * The PDF fallback cover's letter: `onPrimaryContainer` ink on a `tertiaryContainer` plate.
+     *
+     * WHY it needs its own probe rather than a row in [appThemePairs]: the cover is the one place where the
+     * app pairs ink and plate from *different* container families. The plate is tertiary (it is the PDF's
+     * colour) while the letter — see `BookCover` — paints the primary container's ink for both formats, so
+     * `onTertiaryContainer` on `tertiaryContainer` was a pair the app never draws while the pair it does
+     * draw went unmeasured (found by the T13 verification). Its ratios are comfortable, which is exactly
+     * why nobody had looked: a pair that is never painted can never fail.
+     */
+    @Test
+    fun `the pdf cover letter paints onPrimaryContainer on the tertiaryContainer`() {
+        assertPairs(
+            listOf("light theme" to LightColorScheme, "dark theme" to DarkColorScheme).map { (label, s) ->
+                ColorPair(
+                    "$label / pdf fallback cover letter",
+                    s.onPrimaryContainer,
+                    s.tertiaryContainer,
+                    Role.TEXT,
+                )
+            },
+        )
+
+        // The pair above is only the rendered one while the cover keeps pairing those two tokens.
+        val library = text("ui/library/LibraryScreen.kt")
+        assertTrue(
+            "the PDF fallback cover still paints a tertiaryContainer plate",
+            library.contains("BookFormat.PDF -> MaterialTheme.colorScheme.tertiaryContainer"),
+        )
+        assertTrue(
+            "the fallback cover letter still paints onPrimaryContainer (the measured ink)",
+            library.contains("color = MaterialTheme.colorScheme.onPrimaryContainer"),
+        )
     }
 
     // ---------------------------------------------------------------- the reader page themes
@@ -256,12 +308,13 @@ class ThemeContrastTest {
     // ---------------------------------------------------------------- the anti-spoiler overlay (R21/R24)
 
     /**
-     * The drag pill over the mask, at every preset opacity and over every page theme.
+     * The drag pill over a *fully masked* page, at every preset opacity and over every page theme.
      *
-     * The pill is lifted above the readers' bottom slider card, which puts it inside the bottom band of
-     * the mask where the gradient has already reached its configured opacity — so "what is behind the
-     * pill" is the page, darkened by the mask at that opacity. The LIGHT preset is the demanding case: the
-     * less the mask hides, the brighter the surface the white pill has to stand out from.
+     * This is the strongest-mask bound only, not the real backdrop: it composites the mask at the preset's
+     * full opacity, which is true nowhere the pill actually sits on a phone — see
+     * [the light-preset pill background comes from the gradient at the pill's real position], which
+     * computes the gradient at the pill's real position and is the pair S12 is judged on. Keeping this one
+     * too is cheap: it pins the pill's two tones against the darkest backdrop the mask can produce.
      */
     @Test
     fun `the anti-spoiler drag pill stays visible over the mask`() {
@@ -293,6 +346,12 @@ class ThemeContrastTest {
                 ".background(AntiSpoilerPalette.handle.copy(alpha = AntiSpoilerPalette.handleAlpha))",
             ),
         )
+        // The tone that identifies the pill when its body cannot (see the geometry-aware probe below):
+        // painting the body alone was the 1.00:1 pill on a faded mask.
+        assertTrue(
+            "the pill rings itself with AntiSpoilerPalette.handleBorder",
+            overlay.contains("color = AntiSpoilerPalette.handleBorder"),
+        )
         // A literal here would bypass the pair this suite just measured.
         listOf("Color.Black", "Color.White").forEach { literal ->
             assertTrue(
@@ -300,6 +359,150 @@ class ThemeContrastTest {
                 !overlay.contains(literal),
             )
         }
+    }
+
+    // ---------------------------------------------------------------- the pill at its REAL position
+
+    /**
+     * Viewport heights (dp) the probe walks, smallest phone first.
+     *
+     * WHY the viewport is an input at all: the mask's height is a *fraction* of the viewport
+     * ([dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerConfig.heightFraction]) while the pill's lift is a
+     * fixed 84 dp ([AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP]) — so the smaller the screen, the closer
+     * the pill sits to the mask's soft top edge, and the brighter the surface behind it. 568 dp is a
+     * small 16:9 phone, 915 dp a large one.
+     */
+    private val pillViewportsDp = listOf(568, 640, 740, 850, 915)
+
+    /**
+     * Mask heights walked: the product default, the mask dragged low (off the pill entirely), and dragged
+     * up to half and to the whole viewport — 1.0 is the most the drag allows, so the mask can sit over the
+     * pill's band at any alpha in between.
+     */
+    private val pillHeightFractions = listOf(0.25f, 0.10f, 0.50f, 1f)
+
+    /** The three presets plus the extremes a style-sheet slider reaches. */
+    private val pillStyles: List<Pair<String, AntiSpoilerStyle>> =
+        AntiSpoilerPreset.entries.map { it.name.lowercase() to it.style } + listOf(
+            "opacity 0.30 / softness 1.0" to AntiSpoilerStyle(opacity = 0.3f, softness = 1f),
+            "opacity 0 (mask off)" to AntiSpoilerStyle(opacity = 0f, softness = 1f),
+        )
+
+    /**
+     * Where the pill sits on the screen, in dp above the bottom edge: its real `84..112` band.
+     *
+     * Read from the production geometry instead of hard-coded, so a change to the pill's lift or height
+     * re-derives this probe rather than silently measuring a band the pill no longer occupies.
+     */
+    private data class PillBand(val bottomDp: Float, val topDp: Float)
+
+    private fun pillBand(): PillBand {
+        val placement = AntiSpoilerGeometry.pillPlacement(
+            sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+            pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
+        )
+        return PillBand(
+            bottomDp = placement.liftDp.toFloat(),
+            topDp = (placement.liftDp + AntiSpoilerGeometry.PILL_HEIGHT_DP).toFloat(),
+        )
+    }
+
+    /**
+     * What is behind the pill at [yAboveBottomDp]: the page, darkened by the mask's *actual* alpha there.
+     *
+     * This is the whole correction. The mask's alpha is not its configured opacity over the pill's band —
+     * it is [AntiSpoilerGeometry.alphaAt] at the pill's position *inside the mask's own box*, and that box
+     * is `heightFraction × viewport` tall. On a 568 dp screen the default mask is 142 dp tall and the pill
+     * sits 84..112 dp above the bottom edge, i.e. at 0.211..0.408 of the box: inside the fade, where the
+     * gradient has reached barely a third of its opacity. A pill a couple of dp above the mask's top edge
+     * (a mask dragged down to 0.10) is not over the mask at all.
+     *
+     * A sample above the mask's top edge clamps to alpha 0 through [AntiSpoilerGeometry.alphaAt] itself, so
+     * "the pill is off the mask" needs no special case here — it is the same arithmetic.
+     */
+    private fun pillBackdrop(
+        page: PageTheme,
+        style: AntiSpoilerStyle,
+        heightFraction: Float,
+        viewportDp: Int,
+        yAboveBottomDp: Float,
+    ): Color {
+        val maskHeightDp = heightFraction.coerceIn(0f, 1f) * viewportDp
+        val position = if (maskHeightDp <= 0f) 0f else (maskHeightDp - yAboveBottomDp) / maskHeightDp
+        val alpha = AntiSpoilerGeometry.alphaAt(style.opacity, style.softness, position)
+        return over(AntiSpoilerPalette.mask, alpha, page.background)
+    }
+
+    /**
+     * THE pair S12 is judged on: the anti-spoiler pill against the backdrop it is actually drawn over.
+     *
+     * WHY the previous model passed while the control was invisible: `the anti-spoiler drag pill stays
+     * visible over the mask` composites the mask at the preset's **full opacity**, which is what the mask
+     * paints at its *bottom* edge — 84 dp and more *below* the pill. Recomputed at the pill's real position
+     * the same white pill measured 1.36:1 on a 568 dp screen with the LIGHT preset (2.54:1 at 915 dp),
+     * 2.57:1 with BALANCED at 568 dp, 1.00:1 with the mask dragged down to a 0.10 height fraction or faded
+     * to opacity 0, and 1.09–1.32:1 with the style sheet's opacity at 0.30 and softness at 1.0 — S12(3)'s
+     * 3:1 bar for a UI component, missed on every realistic input while the old probe printed 3.22:1 PASS.
+     *
+     * WHAT it walks: the three presets, the two slider extremes, four mask heights and five viewports, on
+     * all three page themes, at both ends of the pill's band (its top edge is the brighter backdrop).
+     *
+     * HOW the pill clears it: a white body cannot — an opaque white pill measures 1.00:1 on a white page,
+     * and the mask may be faded away entirely — so the pill carries a ring of its own
+     * ([AntiSpoilerPalette.handleBorder]) and this probe takes the pill's **best-contrasting own tone** as
+     * its identifying contrast. That is the WCAG 1.4.11 question as painted: if the ring's contrast with
+     * the page falls below 3:1 the ring is indistinguishable from it and the white body is the adjacent
+     * colour; if the body's does (a bright page), the ring is the silhouette. Black clears 3:1 above 10 %
+     * backdrop luminance, the translucent white body up to about 15 %, and the ranges overlap — so one of the
+     * pill's own tones identifies it on every backdrop, which is what "self-contained" means here.
+     */
+    @Test
+    fun `the light-preset pill background comes from the gradient at the pill's real position`() {
+        val band = pillBand()
+        val shortfalls = mutableListOf<String>()
+
+        pageThemes.forEach { page ->
+            pillStyles.forEach { (styleName, style) ->
+                pillHeightFractions.forEach { heightFraction ->
+                    pillViewportsDp.forEach { viewportDp ->
+                        val samples = listOf("top" to band.topDp, "bottom" to band.bottomDp).map { (end, y) ->
+                            val backdrop = pillBackdrop(page, style, heightFraction, viewportDp, y)
+                            val body = over(AntiSpoilerPalette.handle, AntiSpoilerPalette.handleAlpha, backdrop)
+                            PillSample(
+                                end = end,
+                                body = contrastRatio(body, backdrop),
+                                ring = contrastRatio(AntiSpoilerPalette.handleBorder, backdrop),
+                            )
+                        }
+                        val worst = samples.minByOrNull { it.identifying } ?: error("no samples")
+                        println(
+                            "pill ${page.name} / $styleName / mask $heightFraction / ${viewportDp}dp: " +
+                                samples.joinToString(" | ") {
+                                    "${it.end} body ${it.body.format()}:1, ring ${it.ring.format()}:1"
+                                } +
+                                " -> ${worst.identifying.format()}:1 (needs ${Role.UI_COMPONENT.minimum}:1)",
+                        )
+                        if (worst.identifying < Role.UI_COMPONENT.minimum) {
+                            shortfalls += "pill ${page.name} / $styleName / mask $heightFraction / " +
+                                "${viewportDp}dp (${worst.end} edge): ${worst.identifying.format()}:1 < " +
+                                "${Role.UI_COMPONENT.minimum}:1 (${Role.UI_COMPONENT.name})"
+                        }
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+            "WCAG contrast shortfalls for the anti-spoiler drag pill at its real position:\n" +
+                shortfalls.joinToString("\n"),
+            shortfalls.isEmpty(),
+        )
+    }
+
+    /** One end of the pill's band: its body and its ring measured against the same backdrop. */
+    private data class PillSample(val end: String, val body: Double, val ring: Double) {
+        /** Whichever of the pill's own tones the backdrop fails to hide: the control's contrast. */
+        val identifying: Double get() = maxOf(body, ring)
     }
 
     // ---------------------------------------------------------------- hardcoded colours

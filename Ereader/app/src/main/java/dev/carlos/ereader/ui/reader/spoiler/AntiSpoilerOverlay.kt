@@ -1,6 +1,7 @@
 package dev.carlos.ereader.ui.reader.spoiler
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -93,8 +94,10 @@ fun AntiSpoilerOverlay(
  * that belongs to the readers. On top of that, only *vertical* drags are reported: horizontal
  * movement never adjusts the mask.
  *
- * The pill is drawn light because it always sits over the black mask. Vertical drags report raw
- * pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
+ * The pill is drawn light, ringed in [AntiSpoilerPalette.handleBorder]: it does *not* always sit over a
+ * dark mask (the gradient is faint near the mask's top edge, and the pill band is inside it on a small
+ * screen), so its own two tones have to identify it — see the palette (M6/T13, S12). Vertical drags report
+ * raw pixel deltas via [onDragDeltaY]; the owner maps them to height with [AntiSpoilerDrag.drag] so
  * the mask tracks the finger smoothly. A tap on the pill reports [onTap], which is how the style
  * sheet opens (M5/T4).
  *
@@ -144,8 +147,17 @@ fun AntiSpoilerDragHandle(
             .onGloballyPositioned { handleTopInParentPx = it.positionInParent().y }
             .width(HANDLE_WIDTH_DP.dp)
             .height(AntiSpoilerGeometry.PILL_HEIGHT_DP.dp)
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(HANDLE_SHAPE)
             .background(AntiSpoilerPalette.handle.copy(alpha = AntiSpoilerPalette.handleAlpha))
+            // The ring that keeps the pill identifiable when the white body merges with a bright page: the
+            // mask under the pill is only as dark as the gradient there, and a white pill on a white page
+            // is no pill at all (M6/T13, S12 — see AntiSpoilerPalette.handleBorder). A draw modifier: it
+            // adds no hit area, so the M5 rule (one hit-testable anti-spoiler node) is untouched.
+            .border(
+                width = HANDLE_BORDER_DP.dp,
+                color = AntiSpoilerPalette.handleBorder,
+                shape = HANDLE_SHAPE,
+            )
             // The accessible half of the control. `currentOnTap` is read at invocation time, so the
             // action always calls the latest callback without restarting anything.
             .semantics {
@@ -184,6 +196,12 @@ fun AntiSpoilerDragHandle(
 }
 
 private const val HANDLE_WIDTH_DP = 108
+
+/** Thickness (dp) of the pill's ring: a hairline that reads as an edge, not as a second control. */
+private const val HANDLE_BORDER_DP = 1
+
+/** The pill's rounded ends, shared by its clip and its ring so the two cannot disagree. */
+private val HANDLE_SHAPE = RoundedCornerShape(percent = 50)
 
 /**
  * Default bottom edge zone (dp) inside which a drag may be claimed.

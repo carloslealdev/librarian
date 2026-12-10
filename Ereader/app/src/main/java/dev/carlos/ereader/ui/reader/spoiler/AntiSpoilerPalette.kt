@@ -25,13 +25,39 @@ internal object AntiSpoilerPalette {
     val handle: Color = Color.White
 
     /**
+     * The pill's 1 dp ring — the tone that keeps the pill identifiable when its white body cannot.
+     *
+     * WHY a ring and not a denser white body: what is behind the pill is not always the black mask. The
+     * mask's alpha at the pill's band is [AntiSpoilerGeometry.alphaAt] at the pill's position inside a box
+     * only `heightFraction × viewport` tall, so on a small screen it is a light grey, and a mask dragged
+     * down or faded with the style sheet leaves the bare page there. Against a near-white page *no* white
+     * body can reach 3:1 — an opaque white pill measures 1.00:1 on white — so the body cannot be the
+     * silhouette. The ring can: black clears 3:1 against every backdrop from 10 % relative luminance up, the
+     * translucent white body clears it up to about 15 %, and the two ranges overlap, so whichever the
+     * backdrop is, one of the pill's own tones defines it. Both tones belong to the pill, which is what makes
+     * the control's contrast *self-contained* instead of borrowed from the mask.
+     *
+     * Black is also what the heavy mask looks like, so on top of a full-opacity mask the ring disappears
+     * into it and the pill looks exactly as it did before this pass — the smallest visible change that
+     * clears S12(3).
+     */
+    val handleBorder: Color = Color.Black
+
+    /**
      * Alpha of the [handle] over the [mask].
      *
-     * It has to clear WCAG AA's 3:1 for a UI component against what is behind it, and what is behind it
-     * is not black but *the page, darkened by the mask*: a bright page under the gentlest preset still
-     * leaves a mid grey there. At 0.4 the pill measured 2.28:1 on the day page and 2.36:1 on sepia with
-     * the LIGHT preset (the mask at 0.6 opacity); 0.6 clears 3:1 in that same worst case (3.22:1 on day,
-     * 3.35:1 on sepia) while keeping the pill visibly translucent over the mask.
+     * It has to clear WCAG AA's 3:1 for a UI component, and what is behind it is not black but *the page,
+     * darkened by the mask*: a bright page under the gentlest preset still leaves a mid grey there. At 0.4
+     * the pill measured 2.28:1 on the day page and 2.36:1 on sepia with the LIGHT preset (the mask at 0.6
+     * opacity); 0.6 clears 3:1 against a *fully* masked page (3.22:1 on day, 3.35:1 on sepia) while
+     * keeping the pill visibly translucent over the mask.
+     *
+     * WHAT it deliberately does not promise (T13 correction): a denser body was measured as the fix for the
+     * pill's real backdrop — the geometry-aware probe in `ThemeContrastTest` — and it cannot be one. On a
+     * 568 dp screen with the LIGHT preset the pill's band sits inside the mask's fade, and at 0.85 alpha the
+     * body still measures 1.54:1 there, 1.00:1 over a bare page. The tone that identifies the pill at every
+     * opacity is [handleBorder]; this alpha is the *look*, tuned against the fully masked page it was always
+     * judged on.
      */
     const val handleAlpha: Float = 0.6f
 }
