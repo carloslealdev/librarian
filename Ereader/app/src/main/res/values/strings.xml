@@ -12,12 +12,26 @@
          the label shows the effective one (a manual choice wins, otherwise it is derived from the
          progress), and the long-press menu offers the three statuses plus "Auto", which clears the
          manual choice so the derivation applies again. "Auto" is named after what the user gets rather
-         than after the column it nulls. The last key is the TalkBack label of the long press. -->
+         than after the column it nulls. The last key is the TalkBack label of the long press: it names the
+         whole menu ("Book actions") and not one of its entries, because since M6/T15 the same menu also
+         offers "Delete book" — a label saying "Change reading status" would describe half of it. -->
     <string name="library_reading_status_to_read">To read</string>
     <string name="library_reading_status_reading">Reading</string>
     <string name="library_reading_status_finished">Finished</string>
     <string name="library_reading_status_auto">Auto</string>
-    <string name="library_reading_status_change">Change reading status</string>
+    <string name="library_book_actions">Book actions</string>
+    <!-- Deleting a book (M6/T15, S14). The label is "Delete book", NOT "Remove from shelf": the action
+         deletes the file from the user's device (and its row, bookmarks, annotations and cover), so a label
+         implying the book merely leaves the shelf would be a lie about an irreversible act. The dialog says
+         what actually happens and that it cannot be undone; the buttons are the verb itself ("Delete") and
+         "Cancel". The plural of reading records does not apply here, so the failure sentence names the one
+         book that survived and states the fact the user needs: it is still in the library. -->
+    <string name="library_delete_book">Delete book</string>
+    <string name="library_delete_title">Delete book</string>
+    <string name="library_delete_message">“%1$s” will be deleted from your device, together with its reading progress, bookmarks and notes. This cannot be undone.</string>
+    <string name="library_delete_confirm">Delete</string>
+    <string name="library_delete_cancel">Cancel</string>
+    <string name="library_delete_failed">Could not delete “%1$s”. The book is still in your library.</string>
     <!-- Library sort & filter (M6/T7, S7/R7 "Sort: recent, title, author, progress. Filter: format,
          status"). Two keys for the entry point on purpose (the same split the readers use): the action's
          description names what a tap does, the sheet's title names the surface that appears. The orders

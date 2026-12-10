@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -54,7 +55,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -63,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +95,7 @@ import dev.carlos.ereader.data.ReadingStatus
 import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.BookFormat
 import dev.carlos.ereader.ui.theme.EreaderTheme
+import kotlinx.coroutines.launch
 
 /**
  * Library screen (PRD R2/R3/R4/R6): covers in grid or list layout, book metadata,
@@ -117,6 +123,13 @@ import dev.carlos.ereader.ui.theme.EreaderTheme
  * and the backup section (sheet, dialog, SAF actions) lives in `ui/settings/SettingsScreen.kt` unchanged
  * (S11 rule 5 always planned that migration). The library keeps no backup wiring at all — a second entry
  * point would be a second place to keep the replace-all promise.
+ *
+ * M6/T15 (S14) adds the destructive entry: the long-press menu both card layouts already render gains
+ * "Delete book" behind a confirmation dialog. The action deletes the file from the device, so the label says
+ * deleted instead of "removed from the shelf", the dialog says it cannot be undone, and the rules — the
+ * question, the answer, the failure sentence — live in `LibraryDeleteBook.kt`, where a JVM test holds them.
+ * A failure reuses this screen's snackbar: a delete that silently failed would read as a success, and the
+ * user would stop looking for a book that is still there.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,6 +146,15 @@ fun LibraryScreen(
 ) {
     // The write side of the status menu, resolved once for the whole screen (see the helper below).
     val onSetReadingStatus = rememberReadingStatusWriter()
+    // The delete flow (M6/T15, S14): the question, its two answers, and the sentence for when the book
+    // survives. One snackbar host for the screen — a failure has to say "the book was NOT deleted", because
+    // the card staying on screen is not by itself an answer.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val delete = rememberLibraryDeleteBook(
+        onFailure = { failure -> scope.launch { snackbarHostState.showSnackbar(failure.text(context)) } },
+    )
     // The R7 view (M6/T7, S7): one order and one chip selection for the whole screen, so the radio group,
     // the chips and the list cannot disagree about what is being shown. Session state on purpose —
     // rememberSaveable keeps the chosen view across a rotation, and nothing persists it into DataStore
@@ -157,6 +179,7 @@ fun LibraryScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 // The title slot is where the field lives while searching: the library's own title has no
@@ -234,6 +257,7 @@ fun LibraryScreen(
                 query = search.query,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
+                onDeleteRequested = delete.onDeleteRequested,
                 modifier = Modifier.padding(innerPadding),
             )
         } else {
@@ -258,8 +282,58 @@ fun LibraryScreen(
         )
     }
 
+    // M6/T15 (S14): the confirmation, composed only while a book is waiting for an answer — the same rule the
+    // sheet above follows, so nothing sits over the library when nothing is being asked. The dialog names the
+    // book, says the file leaves the device and that it cannot be undone, and its two buttons are the whole
+    // answer: one deletes, one forgets the question.
+    val pendingDelete = delete.request.book
+    if (pendingDelete != null) {
+        DeleteBookDialog(
+            bookTitle = pendingDelete.title,
+            onConfirm = delete.onConfirm,
+            onDismiss = delete.onCancel,
+        )
+    }
+
     // The backup sheet, its confirmation dialog and its SAF flow moved to the Settings screen in M6/T12
     // (S19, S11 rule 5): the library composes none of them, so nothing here can restore anything.
+}
+
+/**
+ * The delete confirmation (M6/T15, S14): one book, one irreversible action, two answers.
+ *
+ * WHAT each half of the text is for: the title repeats the menu entry (the user just tapped it), the message
+ * names the book — so a wrong long-press is visible before it is too late — says the file is deleted from the
+ * device with its reading data, and says it cannot be undone. The destructive button reads "Delete" in the
+ * error colour, the same word as the entry, so nothing is softened on the way to the file.
+ *
+ * WHY a cancel button on a dialog that a tap outside already dismisses: this is the last place where the user
+ * can stop, and an answer reachable only by tapping outside the box is an answer that is easy to miss.
+ */
+@Composable
+private fun DeleteBookDialog(
+    bookTitle: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.library_delete_title)) },
+        text = { Text(stringResource(R.string.library_delete_message, bookTitle)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.library_delete_confirm),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.library_delete_cancel))
+            }
+        },
+    )
 }
 
 /**
@@ -332,6 +406,7 @@ private fun LibraryContent(
     query: String,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
+    onDeleteRequested: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // THE one place the library is searched, filtered and sorted (S7/S8): both layouts render this list,
@@ -378,6 +453,7 @@ private fun LibraryContent(
                 books = visibleBooks,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
+                onDeleteRequested = onDeleteRequested,
             )
 
             LibraryLayout.LIST -> BookList(
@@ -385,6 +461,7 @@ private fun LibraryContent(
                 books = visibleBooks,
                 onBookClick = onBookClick,
                 onSetReadingStatus = onSetReadingStatus,
+                onDeleteRequested = onDeleteRequested,
             )
         }
     }
@@ -396,6 +473,7 @@ private fun BookGrid(
     books: List<Book>,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
+    onDeleteRequested: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -414,6 +492,7 @@ private fun BookGrid(
                 statusOverride = uiState.readingStatusOverrides[book.id],
                 onClick = { onBookClick(book) },
                 onSetReadingStatus = { status -> onSetReadingStatus(book, status) },
+                onDeleteRequested = { onDeleteRequested(book) },
             )
         }
     }
@@ -425,6 +504,7 @@ private fun BookList(
     books: List<Book>,
     onBookClick: (Book) -> Unit,
     onSetReadingStatus: (Book, ReadingStatus?) -> Unit,
+    onDeleteRequested: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -438,6 +518,7 @@ private fun BookList(
                 statusOverride = uiState.readingStatusOverrides[book.id],
                 onClick = { onBookClick(book) },
                 onSetReadingStatus = { status -> onSetReadingStatus(book, status) },
+                onDeleteRequested = { onDeleteRequested(book) },
             )
         }
     }
@@ -451,6 +532,7 @@ private fun BookCard(
     statusOverride: ReadingStatus?,
     onClick: () -> Unit,
     onSetReadingStatus: (ReadingStatus?) -> Unit,
+    onDeleteRequested: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -459,10 +541,11 @@ private fun BookCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                // Long press opens the status menu (S9); a normal tap still opens the book, so the M1
-                // interaction is unchanged.
+                // Long press opens the book's menu — the reading status (S9) and, since M6/T15, deleting the
+                // book (S14); a normal tap still opens the book, so the M1 interaction is unchanged. The label
+                // names the menu and not one of its entries: it stopped describing a status change alone.
                 .combinedClickable(
-                    onLongClickLabel = stringResource(R.string.library_reading_status_change),
+                    onLongClickLabel = stringResource(R.string.library_book_actions),
                     onLongClick = { menuExpanded = true },
                     onClick = onClick,
                 ),
@@ -494,6 +577,7 @@ private fun BookCard(
             currentOverride = statusOverride,
             onDismissRequest = { menuExpanded = false },
             onStatusSelected = onSetReadingStatus,
+            onDeleteSelected = onDeleteRequested,
         )
     }
 }
@@ -506,6 +590,7 @@ private fun BookRow(
     statusOverride: ReadingStatus?,
     onClick: () -> Unit,
     onSetReadingStatus: (ReadingStatus?) -> Unit,
+    onDeleteRequested: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -515,7 +600,7 @@ private fun BookRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
-                    onLongClickLabel = stringResource(R.string.library_reading_status_change),
+                    onLongClickLabel = stringResource(R.string.library_book_actions),
                     onLongClick = { menuExpanded = true },
                     onClick = onClick,
                 )
@@ -559,6 +644,7 @@ private fun BookRow(
             currentOverride = statusOverride,
             onDismissRequest = { menuExpanded = false },
             onStatusSelected = onSetReadingStatus,
+            onDeleteSelected = onDeleteRequested,
         )
     }
 }
@@ -586,12 +672,18 @@ private fun ReadingStatusBadge(
 }
 
 /**
- * The long-press menu: the three statuses plus "Auto", in that order (S9).
+ * The book's long-press menu: the three statuses plus "Auto", in that order (S9), and the destructive
+ * "Delete book" entry below a divider (M6/T15, S14).
  *
  * "Auto" is a real choice, not a reset button hidden at the bottom: it is what every book starts with and
  * what the user returns to when they no longer want to override the progress. It is therefore listed last
- * and checked like the others. The check mark shows the *stored* choice, so a book that is derived as
- * "reading" shows Auto as current — which is the truth about what is stored.
+ * among the statuses and checked like the others. The check mark shows the *stored* choice, so a book that
+ * is derived as "reading" shows Auto as current — which is the truth about what is stored.
+ *
+ * WHY deleting sits under its own divider instead of reading as one more choice: every entry above it is
+ * reversible and this one is not, so the menu must not present them as the same kind of thing. The label is
+ * "Delete book" (never "Remove from shelf") because the file leaves the device, and it is painted with the
+ * error tone so the difference is visible before the tap rather than only after it.
  */
 @Composable
 private fun BookStatusMenu(
@@ -599,6 +691,7 @@ private fun BookStatusMenu(
     currentOverride: ReadingStatus?,
     onDismissRequest: () -> Unit,
     onStatusSelected: (ReadingStatus?) -> Unit,
+    onDeleteSelected: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
         ReadingStatus.entries.forEach { status ->
@@ -628,6 +721,19 @@ private fun BookStatusMenu(
             } else {
                 null
             },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = stringResource(R.string.library_delete_book),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            },
+            // The same shape as every entry above: the choice reaches the caller and the popup closes before
+            // anything happens. What the caller does with it — ask, never delete — is the point of the
+            // confirmation (S14): the dialog is what keeps a stray long-press from removing a file.
+            onClick = { onDeleteSelected(); onDismissRequest() },
         )
     }
 }
