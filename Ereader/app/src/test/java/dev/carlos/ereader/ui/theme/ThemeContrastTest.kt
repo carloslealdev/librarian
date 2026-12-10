@@ -10,6 +10,7 @@ import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerStyle
 import java.io.File
 import java.util.Locale
 import kotlin.math.pow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,16 +63,15 @@ class ThemeContrastTest {
         ColorPair("$label / body text", s.onSurface, s.surface, Role.TEXT),
         ColorPair("$label / secondary text and icons", s.onSurfaceVariant, s.surface, Role.TEXT),
         ColorPair("$label / secondary text on a variant surface", s.onSurfaceVariant, s.surfaceVariant, Role.TEXT),
-        // Sheets and dialogs (sort & filter, bookmarks, annotations, backup, note editor) paint their
-        // body on the high container, not on `surface`, and their supporting lines use the secondary ink
-        // there — two pairs, not one (the T13 verification measured the second one independently).
-        ColorPair("$label / sheet and dialog text", s.onSurface, s.surfaceContainerHigh, Role.TEXT),
-        ColorPair(
-            "$label / sheet secondary text on the sheet container",
-            s.onSurfaceVariant,
-            s.surfaceContainerHigh,
-            Role.TEXT,
-        ),
+        // Dialogs (the backup confirmation, the note editor) paint their body on `AlertDialog`'s own
+        // container — material3 1.4.0's `DialogTokens.ContainerColor` = `surfaceContainerHigh` — and their
+        // supporting lines use the secondary ink there: two pairs, not one (the T13 verification measured
+        // the second one independently). The SHEETS' plate is a different token (`surfaceContainerLow`) and
+        // is measured by `the sheet secondary pair measures the container ModalBottomSheet actually
+        // paints`; measuring the sheets here, on the dialogs' container, was conservative but it was not
+        // the plate their text lands on (the T13 verification's A1).
+        ColorPair("$label / dialog text", s.onSurface, s.surfaceContainerHigh, Role.TEXT),
+        ColorPair("$label / dialog secondary text", s.onSurfaceVariant, s.surfaceContainerHigh, Role.TEXT),
         ColorPair("$label / filled button label", s.onPrimary, s.primary, Role.TEXT),
         ColorPair("$label / secondary button label", s.onSecondary, s.secondary, Role.TEXT),
         ColorPair("$label / tertiary button label", s.onTertiary, s.tertiary, Role.TEXT),
@@ -154,6 +154,80 @@ class ThemeContrastTest {
         assertTrue(
             "the fallback cover letter still paints onPrimaryContainer (the measured ink)",
             library.contains("color = MaterialTheme.colorScheme.onPrimaryContainer"),
+        )
+    }
+
+    // ---------------------------------------------------------------- the sheet container
+
+    /**
+     * The plate every `ModalBottomSheet` in the app paints, and the two inks drawn on it.
+     *
+     * WHY this is a pair of its own and not two rows of [appThemePairs]: the collection is a *default*, not
+     * a design choice, and it has to be named once so a sheet that starts overriding it fails a test rather
+     * than quietly changing what this suite is measuring. material3 1.4.0, read from
+     * material3-android-1.4.0-sources.jar: `ModalBottomSheet(containerColor = BottomSheetDefaults
+     * .ContainerColor)` and `BottomSheetDefaults.ContainerColor` = `SheetBottomTokens.DockedContainerColor` =
+     * `ColorSchemeKeyTokens.SurfaceContainerLow`. So a sheet's plate is the LOW container — one step away
+     * from `surface` — while `surfaceContainerHigh` is `AlertDialog`'s. This suite used to measure the sheet
+     * pairs on the dialogs' plate: conservative in both schemes (the high container sits closer to the ink
+     * than the low one, so it understated the ratio) but not reality, which is the kind of gap a forty-pair
+     * matrix hides (the T13 verification's A1).
+     */
+    @Test
+    fun `the sheet secondary pair measures the container ModalBottomSheet actually paints`() {
+        assertPairs(
+            listOf("light theme" to LightColorScheme, "dark theme" to DarkColorScheme).flatMap { (label, s) ->
+                listOf(
+                    ColorPair(
+                        "$label / sheet text on the sheet container",
+                        s.onSurface,
+                        s.surfaceContainerLow,
+                        Role.TEXT,
+                    ),
+                    ColorPair(
+                        "$label / sheet secondary text on the sheet container",
+                        s.onSurfaceVariant,
+                        s.surfaceContainerLow,
+                        Role.TEXT,
+                    ),
+                )
+            },
+        )
+    }
+
+    /**
+     * No sheet may pass its own `containerColor`, because the pairs above are measured on the default one.
+     *
+     * WHY a source rule and not a second pair: every container in a [ColorScheme] exists at once, so a sheet
+     * with `containerColor = surfaceContainerHigh` would keep every ratio above green while the text it
+     * holds is painted on a plate nobody measured — the exact failure the pair above was corrected out of.
+     * The rule is cheap and total: the sheets' hook (`ModalBottomSheet`) is the only way to move that plate,
+     * so the default container is pinned to the pair by refusing the override. A sheet that has a reason to
+     * override has to move the pair with it, which is a deliberate edit here (and a new measurement).
+     */
+    @Test
+    fun `no sheet overrides the container the pairs above measure`() {
+        val sources = mainSources()
+        val overrides = sources.flatMap { (path, source) ->
+            argumentLists(source, "ModalBottomSheet(")
+                .filter { (_, arguments) -> arguments.contains("containerColor") }
+                .map { (line, arguments) -> "$path:$line ${arguments.lines().first().trim()}" }
+        }
+
+        assertTrue(
+            "these sheets pass their own containerColor, so the sheet pairs measured on " +
+                "`surfaceContainerLow` no longer describe the plate their text is painted on:\n" +
+                overrides.joinToString("\n") +
+                "\nMeasure the new container in `the sheet secondary pair measures the container " +
+                "ModalBottomSheet actually paints` (and move the sheet pairs with it), or drop the override.",
+            overrides.isEmpty(),
+        )
+        // The rule above is vacuous if no sheet is left to police — every sheet the app has, including the
+        // ones added next milestone, must be inside its scope.
+        val sheets = sources.values.sumOf { source -> argumentLists(source, "ModalBottomSheet(").size }
+        assertTrue(
+            "no ModalBottomSheet call found in the main sources, so the override rule above proves nothing",
+            sheets > 0,
         )
     }
 
@@ -417,8 +491,12 @@ class ThemeContrastTest {
      * gradient has reached barely a third of its opacity. A pill a couple of dp above the mask's top edge
      * (a mask dragged down to 0.10) is not over the mask at all.
      *
-     * A sample above the mask's top edge clamps to alpha 0 through [AntiSpoilerGeometry.alphaAt] itself, so
-     * "the pill is off the mask" needs no special case here — it is the same arithmetic.
+     * WHY a sample outside the box needs the box check and not just the alpha function: [alphaAt] clamps
+     * its position fraction into `0..1`, and position 0 is the FULL opacity of a hard edge
+     * (`softness = 0`) while it is alpha 0 for a soft one. Only the soft edge made the clamp look right, so
+     * a hard-edged mask dragged below the pill painted a black backdrop in the model where production
+     * paints the bare page (the T13 verification's A2) — see
+     * [a sample above the mask box is bare page even for a hard-edge style].
      */
     private fun pillBackdrop(
         page: PageTheme,
@@ -428,8 +506,17 @@ class ThemeContrastTest {
         yAboveBottomDp: Float,
     ): Color {
         val maskHeightDp = heightFraction.coerceIn(0f, 1f) * viewportDp
-        val position = if (maskHeightDp <= 0f) 0f else (maskHeightDp - yAboveBottomDp) / maskHeightDp
-        val alpha = AntiSpoilerGeometry.alphaAt(style.opacity, style.softness, position)
+        // Production paints the mask as a `Box` that tall, bottom-aligned: nothing above its top edge, and
+        // nothing at all from a box with no height. Inside it the gradient is the alpha function's answer.
+        val alpha = when {
+            maskHeightDp <= 0f -> 0f
+            yAboveBottomDp > maskHeightDp -> 0f
+            else -> AntiSpoilerGeometry.alphaAt(
+                style.opacity,
+                style.softness,
+                (maskHeightDp - yAboveBottomDp) / maskHeightDp,
+            )
+        }
         return over(AntiSpoilerPalette.mask, alpha, page.background)
     }
 
@@ -505,13 +592,54 @@ class ThemeContrastTest {
         val identifying: Double get() = maxOf(body, ring)
     }
 
+    /**
+     * The mask's BOX, not its alpha function, decides whether a sample is masked at all.
+     *
+     * WHY: [AntiSpoilerGeometry.alphaAt] squeezes its position fraction into `0..1`, and position 0 is the
+     * FULL opacity of a hard-edged mask (`softness = 0`, the shape of the FULL preset) while it is alpha 0
+     * for a soft one. Feeding that clamp straight through made a mask dragged below the pill paint a black
+     * backdrop in the model where production paints the bare page — the verdict-optimistic direction, since
+     * a bright page is exactly where the white body cannot be seen (the T13 verification's A2). Production's
+     * own brush settles it: the mask is a `Box` `heightFraction × viewport` tall, so above its top edge
+     * nothing is painted.
+     */
+    @Test
+    fun `a sample above the mask box is bare page even for a hard-edge style`() {
+        val hardEdge = AntiSpoilerStyle(opacity = 1f, softness = 0f)
+
+        pageThemes.forEach { page ->
+            pillHeightFractions.forEach { heightFraction ->
+                pillViewportsDp.forEach { viewportDp ->
+                    val maskHeightDp = heightFraction * viewportDp
+                    val aboveBox = maskHeightDp + 1f
+                    val backdrop = pillBackdrop(page, hardEdge, heightFraction, viewportDp, aboveBox)
+                    assertEquals(
+                        "a hard-edge mask ${maskHeightDp.toDouble().format()}dp tall on a ${viewportDp}dp " +
+                            "viewport paints nothing ${aboveBox.toDouble().format()}dp above the bottom " +
+                            "edge, yet the model composited the mask there: the ${page.name} was measured " +
+                            "as ${contrastRatio(backdrop, page.background).format()}:1 instead of the bare page",
+                        1.0,
+                        contrastRatio(backdrop, page.background),
+                        1e-9,
+                    )
+                    // ... and the box is a boundary, not a blanket "no mask": inside it the same
+                    // hard-edge style still paints its full opacity.
+                    val insideBox = maskHeightDp / 2f
+                    val masked = pillBackdrop(page, hardEdge, heightFraction, viewportDp, insideBox)
+                    assertEquals(
+                        "a hard-edge mask still paints its full opacity inside its box " +
+                            "(${insideBox.toDouble().format()}dp above the bottom edge on the ${page.name})",
+                        1.0,
+                        contrastRatio(masked, AntiSpoilerPalette.mask),
+                        1e-9,
+                    )
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- hardcoded colours
 
-    /**
-     * The PDF reader paints its reading surface white in every app theme — the page is paper, not a
-     * surface (`PdfPageSlot`) — so anything drawn *on* that plate needs ink that is dark in both themes.
-     * The rendering spinner used to inherit the theme's `primary`, which is lavender in the dark scheme.
-     */
     /**
      * The PDF reader paints its reading surface white in every app theme — the page is paper, not a
      * surface (`PdfPageSlot`) — so anything drawn *on* that plate needs ink that is dark in both themes.
@@ -635,6 +763,67 @@ class ThemeContrastTest {
         val file = File(sourceRoot, relativePath)
         assertTrue("source not found at ${file.absolutePath}", file.exists())
         return file.readText()
+    }
+
+    /**
+     * Every main source, keyed by its repository-style relative path.
+     *
+     * Same walk as the sibling contract tests (`AccessibilityContractTest`): a rule about what the app
+     * paints has to hold for the screens that exist tomorrow as well, so the tripwires above scan the tree
+     * instead of a hand-kept list of files.
+     */
+    private fun mainSources(): Map<String, String> {
+        assertTrue("source root not found at ${sourceRoot.absolutePath}", sourceRoot.isDirectory)
+        return sourceRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .associate {
+                it.relativeTo(sourceRoot).path.replace('\\', '/') to it.readText()
+            }
+    }
+
+    /**
+     * Every call of [opener] in [source], as `line number -> the call's argument list`.
+     *
+     * The argument list is where a `containerColor` would be passed (a trailing lambda is content, not
+     * configuration), so it is the whole surface this rule has to read. Matches whose line starts inside a
+     * comment are skipped: the reader's KDoc names `ModalBottomSheet`, and prose is not a call.
+     */
+    private fun argumentLists(source: String, opener: String): List<Pair<Int, String>> {
+        val calls = mutableListOf<Pair<Int, String>>()
+        var searchFrom = 0
+
+        while (true) {
+            val index = source.indexOf(opener, searchFrom)
+            if (index < 0) return calls
+            searchFrom = index + opener.length
+
+            val lineStart = source.lastIndexOf('\n', index).let { if (it < 0) 0 else it + 1 }
+            val leading = source.substring(lineStart, index).trim()
+            if (leading.startsWith("*") || leading.startsWith("//")) continue
+
+            val open = source.indexOf('(', index)
+            if (open < 0) continue
+            val close = closingParenthesis(open, source)
+            val line = source.substring(0, index).count { it == '\n' } + 1
+            calls += line to source.substring(open, minOf(close + 1, source.length))
+        }
+    }
+
+    /** Index of the parenthesis that closes the one at [openIndex]. */
+    private fun closingParenthesis(openIndex: Int, source: String): Int {
+        var depth = 0
+        var index = openIndex
+        while (index < source.length) {
+            when (source[index]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return index
+                }
+            }
+            index++
+        }
+        return source.lastIndex
     }
 
     private companion object {

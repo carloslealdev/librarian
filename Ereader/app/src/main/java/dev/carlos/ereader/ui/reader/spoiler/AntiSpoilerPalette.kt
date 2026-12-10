@@ -38,8 +38,9 @@ internal object AntiSpoilerPalette {
      * the control's contrast *self-contained* instead of borrowed from the mask.
      *
      * Black is also what the heavy mask looks like, so on top of a full-opacity mask the ring disappears
-     * into it and the pill looks exactly as it did before this pass — the smallest visible change that
-     * clears S12(3).
+     * into it and the pill reads as the same light handle it always was — its body is slightly denser since
+     * T13a raised [handleAlpha], but the silhouette is unchanged — the smallest visible change that clears
+     * S12(3).
      */
     val handleBorder: Color = Color.Black
 
@@ -55,9 +56,10 @@ internal object AntiSpoilerPalette {
      * WHAT it deliberately does not promise (T13 correction): a denser body was measured as the fix for the
      * pill's real backdrop — the geometry-aware probe in `ThemeContrastTest` — and it cannot be one. On a
      * 568 dp screen with the LIGHT preset the pill's band sits inside the mask's fade, and at 0.85 alpha the
-     * body still measures 1.54:1 there, 1.00:1 over a bare page. The tone that identifies the pill at every
-     * opacity is [handleBorder]; this alpha is the *look*, tuned against the fully masked page it was always
-     * judged on.
+     * body still measures 1.54:1 there, 1.00:1 over a bare page. What identifies the pill is the better of
+     * its two own tones at each backdrop ([handleBorder] against light ones, [handle] against dark ones — on
+     * the night page the ring measures 1.00:1 and the body 7.37:1); this alpha is the *look*, tuned against
+     * the fully masked page it was always judged on.
      */
     const val handleAlpha: Float = 0.6f
 }

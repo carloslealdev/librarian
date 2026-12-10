@@ -1,6 +1,7 @@
 package dev.carlos.ereader.ui
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,17 +35,8 @@ class AccessibilityContractTest {
 
     @Test
     fun `every icon button carries a localized label`() {
-        val unlabelled = mutableListOf<String>()
-
-        mainSources().forEach { (path, source) ->
-            callBlocks(source, "IconButton(").forEach { (line, block) ->
-                // The needle has to be found in CODE. `// contentDescription = stringResource(…)` inside
-                // an unlabelled block used to satisfy this rule while the button still had no name (the
-                // T13 verification's M3b mutation), so comments are removed before the match.
-                if (!stripComments(block).contains("contentDescription = stringResource(")) {
-                    unlabelled += "$path:$line"
-                }
-            }
+        val unlabelled = mainSources().flatMap { (path, source) ->
+            unlabelledIconButtonLines(source).map { line -> "$path:$line" }
         }
 
         assertTrue(
@@ -199,7 +191,125 @@ class AccessibilityContractTest {
         )
     }
 
+    // ---------------------------------------------------------------- the label rule's own shape
+
+    /**
+     * The label rule reads CODE, and these four samples are the same trap in four shapes.
+     *
+     * WHY the rule needs its own tests: it is a source grep, so the needle can appear in the one place it
+     * is supposed to police. A commented-out label inside an unlabelled block satisfied it once — the T13
+     * verification's M3b mutation — and the rule then vouched for a button TalkBack reads as "unlabelled
+     * button", which is worse than having no rule. The first three samples must be reported; the fourth,
+     * a label written in code, must not, or the rule would be satisfied by reporting everything.
+     */
+    @Test
+    fun `the label rule cannot be fed by a comment`() {
+        val lineComment = """
+            fun Toolbar() {
+                IconButton(onClick = onBack) {
+                    // contentDescription = stringResource(R.string.back)
+                    Icon(Icons.Filled.Close, contentDescription = null)
+                }
+            }
+        """.trimIndent()
+        val blockComment = """
+            fun Toolbar() {
+                IconButton(onClick = onBack) {
+                    /* contentDescription = stringResource(R.string.back) */ Icon(Icons.Filled.Close)
+                }
+            }
+        """.trimIndent()
+        // The comment sits INSIDE the needle, so the needle's two halves are code and the comment between
+        // them is not a label: [stripComments] leaves a space where the comment was (two tokens must never
+        // fuse into a third), so the halves stay apart and the button is still unlabelled. Writing a label
+        // around a comment is the one shape this rule will not credit — write the label plainly instead.
+        val splitNeedle = """
+            fun Toolbar() {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = /* the arrow's name */ stringResource(R.string.back),
+                    )
+                }
+            }
+        """.trimIndent()
+        val realLabel = """
+            fun Toolbar() {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.back))
+                }
+            }
+        """.trimIndent()
+
+        mapOf(
+            "a line comment" to lineComment,
+            "a block comment" to blockComment,
+            "a needle split by a comment" to splitNeedle,
+        ).forEach { (shape, source) ->
+            assertEquals(
+                "$shape carrying the label needle satisfied the rule, so an IconButton with no name of " +
+                    "its own would pass",
+                listOf(2),
+                unlabelledIconButtonLines(source),
+            )
+        }
+
+        assertEquals(
+            "a label written in code must satisfy the rule (otherwise the rule only textbook-passes by " +
+                "reporting every button)",
+            emptyList<Int>(),
+            unlabelledIconButtonLines(realLabel),
+        )
+    }
+
+    /**
+     * A failure has to point at the line a human can open, not at the line the stripped text would give.
+     *
+     * WHY: the rule strips comments from each call block, and a multi-line comment collapses several lines
+     * into one, so any line number taken from the stripped text drifts further the more prose precedes the
+     * button — a failure message that sends its reader to the wrong line of a 400-line screen file. The one
+     * thing a source-level failure has going for it is that it names a real place; this pins that.
+     */
+    @Test
+    fun `label failures report the line of the unstripped source`() {
+        val source = """
+            /* A block comment
+               that spans three
+               lines. */
+            fun Toolbar() {
+                // A line comment above the button.
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.Close)
+                }
+                IconButton(onClick = onForward) {
+                    Icon(Icons.Filled.Add)
+                }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            "each unlabelled button is reported at its own line in the file: the three-line block comment " +
+                "above collapses to one line when stripped, which would shift both reports up by two",
+            listOf(6, 9),
+            unlabelledIconButtonLines(source),
+        )
+    }
+
     // ---------------------------------------------------------------- source helpers
+
+    /**
+     * The label rule itself: the lines of the `IconButton(` calls in [source] that have no name.
+     *
+     * Shared by the three tests above on purpose — a rule copied into its own test proves nothing about
+     * the rule the main-source scan runs. The needle has to be found in CODE. `// contentDescription =
+     * stringResource(…)` inside an unlabelled block used to satisfy it while the button still had no name
+     * (the T13 verification's M3b mutation), so comments are removed before the match — while the LINE
+     * NUMBER comes from [callBlocks], which reads the source as written.
+     */
+    private fun unlabelledIconButtonLines(source: String): List<Int> =
+        callBlocks(source, "IconButton(")
+            .filter { (_, block) -> !stripComments(block).contains("contentDescription = stringResource(") }
+            .map { (line, _) -> line }
 
     private fun text(relativePath: String): String {
         val file = File(sourceRoot, relativePath)
