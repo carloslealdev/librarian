@@ -12,13 +12,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import dev.carlos.ereader.data.ThemeMode
 
-private val DarkColorScheme = darkColorScheme(
+// `internal`, not `private`: the WCAG contrast pass (M6/T13, S12) measures these two palettes on the JVM
+// (ThemeContrastTest). Reading the real scheme objects — instead of transcribing their hex values into a
+// test — is what keeps the measurement true when a colour or a Material3 token changes underneath us.
+internal val DarkColorScheme = darkColorScheme(
     primary = Purple80,
     secondary = PurpleGrey80,
     tertiary = Pink80
 )
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = Purple40,
     secondary = PurpleGrey40,
     tertiary = Pink40

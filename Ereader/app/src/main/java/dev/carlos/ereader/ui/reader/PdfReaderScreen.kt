@@ -88,6 +88,7 @@ import dev.carlos.ereader.ui.reader.pdf.PdfTocSheetState
 import dev.carlos.ereader.ui.reader.pdf.PdfZoomState
 import dev.carlos.ereader.ui.reader.pdf.toPdfBookmarkEntries
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
+import dev.carlos.ereader.ui.theme.PaperInk
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -721,7 +722,9 @@ private fun PdfPageSlot(
                 onTap = onTap,
             )
         } else {
-            CircularProgressIndicator()
+            // S12 contrast: the plate behind this spinner is white in both app themes, so the spinner
+            // cannot inherit `primary` (lavender in the dark scheme measures 1.70:1 on white).
+            CircularProgressIndicator(color = PaperInk)
         }
     }
 }

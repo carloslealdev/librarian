@@ -263,4 +263,8 @@
     <string name="anti_spoiler_preset_balanced">Balanced</string>
     <string name="anti_spoiler_preset_full">Full</string>
     <string name="anti_spoiler_value_percent">%1$d%%</string>
+    <!-- The drag pill's TalkBack name (M6/T13, S12). It is the app's only control drawn without text, so
+         this string is the whole of what a screen reader announces for it: it names the thing the pill
+         adjusts, and the semantics click action it accompanies reuses the tap that opens the style sheet. -->
+    <string name="anti_spoiler_handle">Adjust anti-spoiler filter</string>
 </resources>

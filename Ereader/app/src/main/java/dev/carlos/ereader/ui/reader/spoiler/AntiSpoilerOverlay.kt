@@ -18,12 +18,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.carlos.ereader.R
 import kotlin.math.roundToInt
 
 /**
@@ -49,7 +55,7 @@ fun AntiSpoilerOverlay(
     config: AntiSpoilerConfig,
     modifier: Modifier = Modifier,
 ) {
-    val mask = Color.Black
+    val mask = AntiSpoilerPalette.mask
     val maxAlpha = config.opacity.coerceIn(0f, 1f)
     val softness = config.softness.coerceIn(0f, 1f)
     val brush = when {
@@ -110,6 +116,13 @@ fun AntiSpoilerOverlay(
  * the bottom edge zone and [AntiSpoilerDrag.isEdgeStart] would always fail. The handle is a direct
  * child of that viewport-sized box (see `AntiSpoilerFilter`), so parent coordinates are the same
  * space as [viewportHeightPx].
+ *
+ * Accessibility (M6/T13, S12): this is the app's only control drawn without text, so until the pass it
+ * had no accessible name at all and a screen reader could not find it. The pill now carries a localized
+ * description and an accessibility click that reuses [onTap] — a name TalkBack cannot act on would be
+ * half a control, and touch exploration never reaches a custom `pointerInput`. Nothing about the gesture
+ * changes: the semantics node adds no hit area and consumes no pointer, which keeps the M5 rule (the
+ * pill is the only hit-testable anti-spoiler node and it never eats a reader gesture) intact.
  */
 @Composable
 fun AntiSpoilerDragHandle(
@@ -124,6 +137,7 @@ fun AntiSpoilerDragHandle(
     val currentHandleTop by rememberUpdatedState(handleTopInParentPx)
     val currentOnDragDeltaY by rememberUpdatedState(onDragDeltaY)
     val currentOnTap by rememberUpdatedState(onTap)
+    val handleDescription = stringResource(R.string.anti_spoiler_handle)
 
     Box(
         modifier = modifier
@@ -131,7 +145,17 @@ fun AntiSpoilerDragHandle(
             .width(HANDLE_WIDTH_DP.dp)
             .height(AntiSpoilerGeometry.PILL_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(Color.White.copy(alpha = HANDLE_ALPHA))
+            .background(AntiSpoilerPalette.handle.copy(alpha = AntiSpoilerPalette.handleAlpha))
+            // The accessible half of the control. `currentOnTap` is read at invocation time, so the
+            // action always calls the latest callback without restarting anything.
+            .semantics {
+                contentDescription = handleDescription
+                role = Role.Button
+                onClick(label = handleDescription) {
+                    currentOnTap()
+                    true
+                }
+            }
             .pointerInput(viewportHeightPx, edgeZonePx) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
@@ -160,7 +184,6 @@ fun AntiSpoilerDragHandle(
 }
 
 private const val HANDLE_WIDTH_DP = 108
-private const val HANDLE_ALPHA = 0.4f
 
 /**
  * Default bottom edge zone (dp) inside which a drag may be claimed.
