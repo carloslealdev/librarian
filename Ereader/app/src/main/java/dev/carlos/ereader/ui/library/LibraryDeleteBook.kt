@@ -65,8 +65,11 @@ internal data class LibraryDeleteRequest(val book: Book? = null) {
  * gone from a rescan by the time the snackbar is shown, and a message about "the book" with no name would
  * leave the user guessing which one survived.
  *
- * WHY no `reason` field: the data layer's reason names a SAF URI or an exception message. It belongs in a log
- * line; in a snackbar it is noise, and the user cannot act on it. `DeleteBookResult` documents that split.
+ * WHY no `reason` field: the data layer's reason names a SAF URI or an exception message, which the user
+ * cannot act on, and putting it in a snackbar would bury the one sentence that matters. It is DELIBERATELY
+ * DISCARDED rather than logged: this UI has no logging path, and the repository's write-failure sink covers
+ * positional writes, not deletions. If a reason is ever needed for diagnosis, it has to be logged where the
+ * whole path is JVM-observable, not claimed here.
  */
 internal data class LibraryDeleteFailure(val bookTitle: String)
 
