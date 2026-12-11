@@ -18,7 +18,18 @@ accel:
 Android Emulator hypervisor driver is not installed on this machine
 ```
 
-`x86_64 emulation currently requires hardware acceleration`, so the AVD (Pixel_7, API 37) dies at boot. Checking the
+`x86_64 emulation currently requires hardware acceleration`, so the AVD (Pixel_7, API 37) dies at boot.
+
+**RESOLVED 2026-12-11**: the root cause was **SVM (AMD-V) disabled in the BIOS** (the Windows feature was already on).
+The user enabled it, rebooted, and `emulator -accel-check` now reports `WHPX is installed and usable`. The automated
+half below has since run: **5/5 PASS on the Pixel_7 AVD** (first run ever), after fixing one `initializationError` —
+JUnit4 needs `@Before`/`@After` to return `void`, and the expression-bodied `= resetLibraryState()` helpers inherited
+a `List<Book>` return type (see Log L36 of the feature doc). What remains open is the human checklist below.
+
+<details>
+<summary>Historical blocker record (kept for provenance)</summary>
+
+Checking the
 Windows features needs elevation. **This is an environment blocker, not a code one** — and it is why no T18 item is
 marked verified below.
 
@@ -26,6 +37,8 @@ To unblock (either one, both need an administrator):
 
 * Install the Android Emulator hypervisor driver (AEHD) from the SDK manager, **or**
 * Enable **Windows Hypervisor Platform** in *Turn Windows features on or off*, then reboot.
+
+</details>
 
 Then, from a shell where the emulator is up:
 

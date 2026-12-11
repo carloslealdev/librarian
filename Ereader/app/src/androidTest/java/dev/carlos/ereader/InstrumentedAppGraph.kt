@@ -57,15 +57,19 @@ internal val bookRepository: BookRepository get() = appGraph().bookRepository
  * The wait is not decoration: every test seeds immediately after this, and a seed that ran while the reset's
  * transaction was still in flight would be deleted by it.
  */
-internal fun resetLibraryState() = runBlocking {
-    appGraph().readingBackupService.restore(ReadingBackup(exportedAtEpochDay = 0L, books = emptyList()))
-    bookRepository.replaceAll(emptyList())
-    withTimeout(20_000) { bookRepository.books.first { it.isEmpty() } }
+internal fun resetLibraryState() {
+    runBlocking {
+        appGraph().readingBackupService.restore(ReadingBackup(exportedAtEpochDay = 0L, books = emptyList()))
+        bookRepository.replaceAll(emptyList())
+        withTimeout(20_000) { bookRepository.books.first { it.isEmpty() } }
+    }
 }
 
 /** Puts the app theme back to what a fresh install reads, so the run that follows starts from the default. */
-internal fun resetAppTheme() = runBlocking {
-    appGraph().appThemePreferences.setThemeMode(ThemeMode.DEFAULT)
+internal fun resetAppTheme() {
+    runBlocking {
+        appGraph().appThemePreferences.setThemeMode(ThemeMode.DEFAULT)
+    }
 }
 
 /**

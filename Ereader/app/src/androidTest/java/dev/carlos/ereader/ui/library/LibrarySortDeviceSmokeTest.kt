@@ -45,10 +45,14 @@ class LibrarySortDeviceSmokeTest {
     private val context get() = testContext()
 
     @Before
-    fun emptyTheLibrary() = resetLibraryState()
+    fun emptyTheLibrary() {
+        resetLibraryState()
+    }
 
     @After
-    fun leaveTheLibraryEmpty() = resetLibraryState()
+    fun leaveTheLibraryEmpty() {
+        resetLibraryState()
+    }
 
     /** The titles in the order they are drawn, top to bottom. Fails loudly if a title is not on screen. */
     private fun drawnOrder(): List<String> = TITLES.sortedBy { title ->

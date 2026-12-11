@@ -56,10 +56,14 @@ class LibraryDeleteFlowDeviceTest {
     private val context get() = testContext()
 
     @Before
-    fun emptyTheLibrary() = resetLibraryState()
+    fun emptyTheLibrary() {
+        resetLibraryState()
+    }
 
     @After
-    fun leaveTheLibraryEmpty() = resetLibraryState()
+    fun leaveTheLibraryEmpty() {
+        resetLibraryState()
+    }
 
     /** A long press is the entry point S9/T15 gave the card, so the tests press it like a finger would. */
     private fun longPressCard(title: String) {
