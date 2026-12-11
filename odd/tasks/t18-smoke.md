@@ -57,7 +57,20 @@ backticked JVM naming style is illegal in `androidTest` at minSdk 26. It fails a
 
 - **Perceived smoothness with 1,000+ real files (R26/S15).** T16 measured statement counts on real SQLite (an emptied
   library went from 2,403 statements to 7; three full-table scans per rescan), but no frame timing and no real SAF
-  scan cost was ever measured. Fixture: 1,000+ EPUB/PDF files in one folder, then scroll, sort, search, filter.
+  scan cost was ever measured. Fixture generator: `odd/tools/MakeSmokeFixtures.java` (1,200 valid EPUBs in ~3 s,
+  5.2 MB — the `mimetype` entry is STORED and FIRST, which is what makes them real OCF containers rather than zips
+  of the right files).
+
+```bash
+cd Ereader
+"$JAVA_HOME/bin/java" ../odd/tools/MakeSmokeFixtures.java 1200 build/smoke-fixtures
+adb push build/smoke-fixtures/. /sdcard/Download/ereader-smoke/
+adb shell am start -n dev.carlos.ereader/.MainActivity
+# grant /sdcard/Download/ereader-smoke as the library folder, let the rescan finish, then scroll, sort all four
+# ways, filter by status and format, and search -- watching for jank rather than correctness (correctness is the
+# JVM suite's job). A PDF fixtures is NOT generated: a PDF needs a byte-correct xref, and a broken one would
+# exercise the corrupt-file path; drop one real PDF in by hand if the PDF half matters.
+```
 - **Physical-DPI legibility of the anti-spoiler pill's 1dp ring (T13/S12).** The contrast is proven mathematically at
   the pill's real gradient position (worst row 3.45:1). Whether one physical pixel of black survives the panel's
   subpixel rendering, especially over a heavy mask, is a hardware question.
