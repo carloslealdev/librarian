@@ -180,9 +180,10 @@ private class InMemoryBookDao : FakeBookDao() {
         rows[bookId]?.let { rows[bookId] = it.copy(readingStatus = readingStatus) }
     }
 
-    override suspend fun deleteMissing(keepIds: List<String>) {
+    override suspend fun deleteStale(knownIds: Collection<String>, keepIds: Collection<String>) {
         val keep = keepIds.toSet()
-        rows.keys.retainAll(keep)
+        val stale = knownIds.filterNot { it in keep }
+        rows.keys.removeAll(stale.toSet())
     }
 
     override suspend fun clearAll() = rows.clear()

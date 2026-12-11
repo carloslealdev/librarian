@@ -146,9 +146,15 @@ abstract class BookDao {
      * made every rescan throw. Reading the ids first and deleting the difference in positive chunks keeps
      * every statement small and cannot over-delete: a chunk names only ids that must go.
      *
-     * WHY it reads the whole table itself: this is the entry point for callers that do **not** already hold the
-     * stored ids. A caller that just read them ([replaceAll]) must call [deleteStale] instead — otherwise the
-     * same replace scans the table twice, which is what T16 measured and removed from the rescan path.
+     * WHY it reads the whole table itself: this is the public one-argument form of the rule, for a caller that does
+     * **not** already hold the stored ids. A caller that just read them ([replaceAll]) must call [deleteStale]
+     * instead — otherwise the same replace scans the table twice, which is what T16 measured and removed from the
+     * rescan path.
+     *
+     * Honest status (M6/T16): the rescan now calls [deleteStale] directly, so this overload has NO production
+     * caller today. It is kept — and covered by the 1,000-book boundary probes — as the documented single-argument
+     * form of the same rule, so a future caller with only the keep set cannot reintroduce the 999-variable bug. It is
+     * not a live path: do not assume the rescan goes through it.
      */
     open suspend fun deleteMissing(keepIds: List<String>) {
         deleteStale(knownIds = allBooks().map { it.id }, keepIds = keepIds)
