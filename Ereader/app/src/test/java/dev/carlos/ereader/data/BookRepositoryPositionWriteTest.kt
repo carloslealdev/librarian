@@ -6,6 +6,7 @@ import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -254,7 +255,7 @@ class BookRepositoryPositionWriteTest {
  * Hand-written instead of a mock: [BookmarkDao] is an abstract class Room implements, so this is four
  * one-line overrides. A test that needed real bookmark rows would be a bookmark test, not this one.
  */
-private class NoBookmarks : BookmarkDao() {
+private class NoBookmarks : FakeBookmarkDao() {
     override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
 
     override suspend fun insert(bookmark: BookmarkEntity): Long = 0L

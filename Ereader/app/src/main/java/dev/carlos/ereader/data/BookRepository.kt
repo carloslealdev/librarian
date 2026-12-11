@@ -102,10 +102,14 @@ class BookRepository internal constructor(
      * Deletes cached cover JPEGs whose book id is no longer in the library, returning how many files went
      * (M6/T15, S14; [LibraryScanner.pruneCovers]).
      *
+     * Suspending since M6/T16 (FIX 3): the walk lists the whole cover folder, so it must run on the scanner's IO
+     * dispatcher, and a seam that cannot suspend could not hand it off. Both call sites already are `suspend`
+     * functions inside a repository whose scans and writes never run on the main thread.
+     *
      * The default prunes nothing: the files live behind `Context.filesDir`, which a JVM test does not have, and
      * a missing prune is a stale cache file, never a data loss.
      */
-    private val pruneCovers: (Set<String>) -> Int = { 0 },
+    private val pruneCovers: suspend (Set<String>) -> Int = { 0 },
 ) {
 
     /**
@@ -288,6 +292,12 @@ class BookRepository internal constructor(
      * a cover file to be kept ([pruneCovers]). The empty-scan path needs no special case: `clearAll` inside
      * [BookDao.replaceAll] leaves nothing behind, so every stored id counts as disappeared and every cover as
      * orphaned.
+     *
+     * The cascade costs a constant number of statements since M6/T16 (FIX 1): the disappeared ids go to
+     * [BookmarkDao.deleteForBooks] and [AnnotationDao.deleteForBooks], one chunked `DELETE ... WHERE bookId IN
+     * (...)` per child table (two when the library loses more than [BookDao.DELETE_CHUNK_SIZE] books), instead of
+     * one statement per book and per table — at 1,200 books that was 2,400 statements (248 ms in memory), the
+     * slowest data-layer operation T16 measured.
      */
     suspend fun replaceAll(entities: List<BookEntity>) {
         var liveIds: Set<String> = emptySet()
@@ -295,11 +305,10 @@ class BookRepository internal constructor(
             val before = bookDao.allBooks().map { it.id }.toSet()
             bookDao.replaceAll(entities)
             liveIds = bookDao.allBooks().map { it.id }.toSet()
-            // The cascade for every book that left the library (S14): same statements the single-book delete uses.
-            (before - liveIds).forEach { bookId ->
-                bookmarkDao.deleteForBook(bookId)
-                annotationDao.deleteForBook(bookId)
-            }
+            // The cascade for every book that left the library (S14): one chunked delete per child table.
+            val disappeared = before - liveIds
+            bookmarkDao.deleteForBooks(disappeared)
+            annotationDao.deleteForBooks(disappeared)
         }
         // Outside the transaction: the files are not part of it, and a failed prune must not undo a good replace.
         pruneCovers(liveIds)

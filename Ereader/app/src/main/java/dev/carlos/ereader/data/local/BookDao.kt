@@ -146,16 +146,30 @@ abstract class BookDao {
      * made every rescan throw. Reading the ids first and deleting the difference in positive chunks keeps
      * every statement small and cannot over-delete: a chunk names only ids that must go.
      *
-     * WHY the whole-table read is acceptable: it is one row per book at 1,000+ books, which is far cheaper than
-     * the per-file SAF work the same rescan just did. [allBooks] is the existing read for exactly this shape (see
-     * its KDoc). It is the second full read of the same replace — [replaceAll] already read the table to merge
-     * reading state — and the alternative (threading the ids through) would change that signature for a cost that
-     * is dwarfed by the scan itself.
+     * WHY it reads the whole table itself: this is the entry point for callers that do **not** already hold the
+     * stored ids. A caller that just read them ([replaceAll]) must call [deleteStale] instead — otherwise the
+     * same replace scans the table twice, which is what T16 measured and removed from the rescan path.
      */
     open suspend fun deleteMissing(keepIds: List<String>) {
+        deleteStale(knownIds = allBooks().map { it.id }, keepIds = keepIds)
+    }
+
+    /**
+     * Deletes the ids in [knownIds] that are not in [keepIds] (M6/T16, FIX 2) — the ONE rule behind
+     * [deleteMissing], taking the stored ids the caller already read.
+     *
+     * WHY it exists: [replaceAll] reads the whole table into `existingById` to merge reading state, so at that
+     * point it holds exactly the set this difference needs. Re-reading it inside [deleteMissing] cost a second
+     * full-table scan on every rescan (four scans of 1,200 rows per rescan instead of three), which the T16
+     * harness measured and now pins.
+     *
+     * The difference is still computed in Kotlin and deleted as **positive** chunks of [DELETE_CHUNK_SIZE]: a
+     * `NOT IN` statement binds one variable per kept book (the 999-variable bug T15 fixed) and a chunked
+     * complement would delete everything a chunk does not name.
+     */
+    open suspend fun deleteStale(knownIds: Collection<String>, keepIds: Collection<String>) {
         val keep = keepIds.toSet()
-        val stale = allBooks().map { it.id }.filterNot { it in keep }
-        stale.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> deleteByIds(chunk) }
+        knownIds.filterNot { it in keep }.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> deleteByIds(chunk) }
     }
 
     @Query("DELETE FROM books")
@@ -179,6 +193,10 @@ abstract class BookDao {
      * disappeared is owned one level up, by `BookRepository.replaceAll` (M6/T15, S14), inside the same
      * database transaction — not here, where it could not reach the sibling tables transactionally via a DAO
      * annotation.
+     *
+     * The stale delete reuses the merge read instead of re-reading the table (M6/T16, FIX 2): [deleteStale] is
+     * handed the ids `existingById` already holds, so a replace is three full-table scans (two of them owned by
+     * the repository) instead of four.
      */
     @Transaction
     open suspend fun replaceAll(books: List<BookEntity>) {
@@ -187,7 +205,7 @@ abstract class BookDao {
         } else {
             val existingById = allBooks().associateBy { it.id }
             upsertAll(books.map { mergeReadingState(it, existingById[it.id]) })
-            deleteMissing(books.map { it.id })
+            deleteStale(knownIds = existingById.keys, keepIds = books.map { it.id })
         }
     }
 
@@ -197,6 +215,10 @@ abstract class BookDao {
          *
          * 900 keeps a margin under SQLite's 999 bound-variable ceiling (`SQLITE_MAX_VARIABLE_NUMBER`), so the
          * chunking never depends on the engine's exact limit being what we think it is.
+         *
+         * Reused by [BookmarkDao.deleteForBooks] and [AnnotationDao.deleteForBooks] (M6/T16, FIX 1): the child
+         * cascade binds one variable per disappeared book id, exactly like this delete, and a second constant
+         * would be a second ceiling to keep in sync.
          */
         const val DELETE_CHUNK_SIZE: Int = 900
     }

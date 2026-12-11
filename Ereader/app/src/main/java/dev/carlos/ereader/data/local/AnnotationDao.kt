@@ -52,13 +52,39 @@ abstract class AnnotationDao {
      * Deletes every annotation of [bookId].
      *
      * Called by the cascade that owns a book's whole lifetime: `BookRepository.deleteBook` (M6/T15, S14, inside
-     * the same transaction that removes the `books` row) and `BookRepository.replaceAll` for the books a rescan
-     * finds missing — the same pair that calls [BookmarkDao.deleteForBook]. It sits next to the table it touches
-     * for the same reason: one place to look when the question is "who deletes annotations?".
+     * the same transaction that removes the `books` row) — the same call the bookmark twin makes
+     * ([BookmarkDao.deleteForBook]). It sits next to the table it touches for the same reason: one place to look
+     * when the question is "who deletes annotations?".
      *
      * WHY not a chunked variant like [BookDao.deleteByIds]: one statement binds one variable (the book id), so
-     * there is no bound-variable ceiling to work around.
+     * there is no bound-variable ceiling to work around. Several books at once go through [deleteForBooks]
+     * (M6/T16, FIX 1).
      */
     @Query("DELETE FROM annotations WHERE bookId = :bookId")
     abstract suspend fun deleteForBook(bookId: String)
+
+    /**
+     * Deletes every annotation of every book in [bookIds] (M6/T16, FIX 1).
+     *
+     * WHY it is `abstract` and not a body with the `@Query` on top: Room 2.8.5 only generates SQL for **abstract**
+     * query functions (verified in T15 against the generated `BookDao_Impl`); a concrete `@Query` function emits
+     * no SQL at all. So the statement lives in the abstract primitive below and the chunking lives in
+     * [deleteForBooks], exactly like `BookDao.deleteByIds` + `BookDao.deleteStale`.
+     *
+     * The caller passes a POSITIVE list of book ids. Chunking a `NOT IN` list would delete the complement of every
+     * chunk — i.e. every annotation in the table.
+     */
+    @Query("DELETE FROM annotations WHERE bookId IN (:bookIds)")
+    abstract suspend fun deleteForBookIds(bookIds: List<String>)
+
+    /**
+     * Deletes every annotation of the books a rescan removed from the library (M6/T16, FIX 1).
+     *
+     * The exact twin of [BookmarkDao.deleteForBooks]: one chunked statement per table instead of one statement per
+     * disappeared book, chunked by [BookDao.DELETE_CHUNK_SIZE] because this statement binds one variable per book
+     * id and SQLite's ceiling is 999. An empty [bookIds] sends nothing at all.
+     */
+    open suspend fun deleteForBooks(bookIds: Collection<String>) {
+        bookIds.chunked(BookDao.DELETE_CHUNK_SIZE).forEach { chunk -> deleteForBookIds(chunk) }
+    }
 }

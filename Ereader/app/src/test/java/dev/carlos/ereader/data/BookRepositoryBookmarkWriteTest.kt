@@ -6,6 +6,7 @@ import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,7 +95,7 @@ class BookRepositoryBookmarkWriteTest {
 }
 
 /** Records what reached the bookmark table instead of storing it. */
-private class RecordingBookmarkDao : BookmarkDao() {
+private class RecordingBookmarkDao : FakeBookmarkDao() {
 
     val inserted = Channel<BookmarkEntity>(capacity = Channel.UNLIMITED)
     val deleted = Channel<Long>(capacity = Channel.UNLIMITED)

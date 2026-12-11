@@ -7,7 +7,9 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeAnnotationDao
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import dev.carlos.ereader.model.BookFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -285,7 +287,7 @@ private class DeleteTestBookDao(private val events: MutableList<String>) : FakeB
 }
 
 /** A [BookmarkDao] that stores rows and records the per-book deletes it receives. */
-private class DeleteTestBookmarkDao(private val events: MutableList<String>) : BookmarkDao() {
+private class DeleteTestBookmarkDao(private val events: MutableList<String>) : FakeBookmarkDao() {
 
     val rows = mutableListOf<BookmarkEntity>()
 
@@ -308,7 +310,7 @@ private class DeleteTestBookmarkDao(private val events: MutableList<String>) : B
 }
 
 /** An [AnnotationDao] that stores rows and records the per-book deletes it receives. */
-private class DeleteTestAnnotationDao(private val events: MutableList<String>) : AnnotationDao() {
+private class DeleteTestAnnotationDao(private val events: MutableList<String>) : FakeAnnotationDao() {
 
     val rows = mutableListOf<AnnotationEntity>()
 

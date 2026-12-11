@@ -280,14 +280,19 @@ class LibraryScanner(
      * grow by one thumbnail per book the user ever had. The keep set comes from the surviving rows, never from
      * the scan result alone, so a cover of a book that survived is never a candidate.
      *
-     * WHY it is a thin delegation to [pruneCoverFiles]: `LibraryScanner` needs a `Context` (that is where
-     * `coverDir` comes from) and JVM tests have none, so the file rule lives in a function they can call with a
-     * temporary directory.
+     * WHY it is `suspend` and not a plain function (M6/T16, FIX 3): the walk lists every entry of the cover folder
+     * (1,204 of them at R26's library size) and unlinks the orphans — I/O, and it used to run on whichever thread
+     * called it, including the main thread for a delete triggered from a tap. [pruneCoversOn] moves it onto
+     * [ioDispatcher], which is what [scan] already uses for its own binder-bound file work.
+     *
+     * WHY it is a thin delegation to [pruneCoversOn] and [pruneCoverFiles]: `LibraryScanner` needs a `Context` (that
+     * is where `coverDir` comes from) and JVM tests have none, so the file rule and the dispatcher hop live in
+     * functions they can call.
      *
      * @return how many files were deleted. Best effort: a file that cannot be deleted is simply left for the
      * next pass (the same "cache is cosmetic" rule the scan follows when it fails to write a cover).
      */
-    fun pruneCovers(keepBookIds: Set<String>): Int = pruneCoverFiles(coverDir, keepBookIds)
+    suspend fun pruneCovers(keepBookIds: Set<String>): Int = pruneCoversOn(ioDispatcher, coverDir, keepBookIds)
 
     companion object {
         /** Cover cache folder inside `filesDir` (see the KDoc on [scan] for why not cacheDir). */
@@ -303,6 +308,22 @@ class LibraryScanner(
         private const val TEMP_FILE_SUFFIX = ".epub"
     }
 }
+
+/**
+ * Runs the orphan-cover walk on [dispatcher] (M6/T16, FIX 3).
+ *
+ * WHY this is its own function: the rule is "the directory walk never runs on the caller's thread", and the caller
+ * in production is [LibraryScanner], which a JVM test cannot build (it needs a `Context`). Splitting the dispatcher
+ * hop out makes that rule observable — `CoverPruneDispatcherTest` runs it on a named dispatcher and asserts which
+ * thread listed the folder. [pruneCoverFiles] stays the pure rule about *what* may be deleted.
+ *
+ * @return how many files [pruneCoverFiles] deleted.
+ */
+internal suspend fun pruneCoversOn(
+    dispatcher: CoroutineDispatcher,
+    dir: File,
+    keepBookIds: Set<String>,
+): Int = withContext(dispatcher) { pruneCoverFiles(dir, keepBookIds) }
 
 /**
  * Deletes orphan cover files in [dir]: `<book id>.jpg` entries whose id is not in [keepBookIds]

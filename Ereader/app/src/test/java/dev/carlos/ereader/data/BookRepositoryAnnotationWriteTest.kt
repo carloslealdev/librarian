@@ -7,7 +7,9 @@ import dev.carlos.ereader.data.local.BookEntity
 import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
+import dev.carlos.ereader.data.local.FakeAnnotationDao
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -172,7 +174,7 @@ class BookRepositoryAnnotationWriteTest {
  * abstract class Room implements, so these are five one-line overrides, and the subject is the
  * repository's contract rather than SQL.
  */
-private class RecordingAnnotationDao : AnnotationDao() {
+private class RecordingAnnotationDao : FakeAnnotationDao() {
 
     val inserted = Channel<AnnotationEntity>(capacity = Channel.UNLIMITED)
     val deleted = Channel<Long>(capacity = Channel.UNLIMITED)
@@ -211,7 +213,7 @@ private class RecordingAnnotationDao : AnnotationDao() {
  * `BookRepositoryReadingStatusTest`, `ReadingStatusRescanTest`): the repository now needs the DAO to
  * exist, and a second copy of five empty overrides in each file would be noise.
  */
-internal object NoAnnotations : AnnotationDao() {
+internal object NoAnnotations : FakeAnnotationDao() {
     override fun observeForBook(bookId: String): Flow<List<AnnotationEntity>> = flowOf(emptyList())
 
     override suspend fun insert(annotation: AnnotationEntity): Long = 0L
@@ -257,7 +259,7 @@ private class AnnotationNoBooks : FakeBookDao() {
 }
 
 /** A [BookmarkDao] that stores nothing: these tests are about annotations, not bookmarks. */
-private class AnnotationNoBookmarks : BookmarkDao() {
+private class AnnotationNoBookmarks : FakeBookmarkDao() {
     override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
 
     override suspend fun insert(bookmark: BookmarkEntity): Long = 0L

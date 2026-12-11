@@ -6,6 +6,7 @@ import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import dev.carlos.ereader.model.BookFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -204,7 +205,7 @@ private class InMemoryBookDao : FakeBookDao() {
 }
 
 /** A [BookmarkDao] that stores nothing: this test is about `books` rows only. */
-private class RescanNoBookmarks : BookmarkDao() {
+private class RescanNoBookmarks : FakeBookmarkDao() {
     override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
 
     override suspend fun insert(bookmark: BookmarkEntity): Long = 0L

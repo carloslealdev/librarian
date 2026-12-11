@@ -6,6 +6,7 @@ import dev.carlos.ereader.data.local.BookReadingStatusRow
 import dev.carlos.ereader.data.local.BookmarkDao
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.data.local.FakeBookDao
+import dev.carlos.ereader.data.local.FakeBookmarkDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,7 +123,7 @@ private class RecordingSpoilerDao : FakeBookDao() {
     override suspend fun clearAll() = Unit
 }
 
-private class SpoilerNoBookmarks : BookmarkDao() {
+private class SpoilerNoBookmarks : FakeBookmarkDao() {
     override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
 
     override suspend fun insert(bookmark: BookmarkEntity): Long = 0L

@@ -239,7 +239,7 @@ class T10aVerifierIndependentProbeTest {
     }
 }
 
-private class ProbeAnnotationDao : AnnotationDao() {
+private class ProbeAnnotationDao : FakeAnnotationDao() {
     val edits = Channel<Pair<Long, String?>>(Channel.UNLIMITED)
     override fun observeForBook(bookId: String): Flow<List<AnnotationEntity>> = flowOf(emptyList())
     override suspend fun insert(annotation: AnnotationEntity): Long = 1L
@@ -263,7 +263,7 @@ private class ProbeNoBooks : FakeBookDao() {
     override fun observeReadingStatuses(): Flow<List<BookReadingStatusRow>> = flowOf(emptyList())
 }
 
-private class ProbeNoBookmarks : BookmarkDao() {
+private class ProbeNoBookmarks : FakeBookmarkDao() {
     override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = flowOf(emptyList())
     override suspend fun insert(bookmark: BookmarkEntity): Long = 1L
     override suspend fun delete(id: Long) = Unit
