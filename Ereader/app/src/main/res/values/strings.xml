@@ -83,6 +83,9 @@
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_backup_explanation">Export your reading progress, bookmarks and annotations, or replace them with a backup file.</string>
     <string name="library_backup">Backup / restore</string>
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_explanation">This reader is built on open-source software. The notices of the software that requires attribution are reproduced in full below.</string>
+    <string name="settings_about_licenses_title">Open-source licenses</string>
     <string name="library_backup_title">Backup / restore</string>
     <string name="library_backup_export_explanation">Save your reading progress, bookmarks and annotations to a JSON file.</string>
     <string name="library_backup_export">Export backup</string>

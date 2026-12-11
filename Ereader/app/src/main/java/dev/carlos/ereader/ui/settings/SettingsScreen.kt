@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.SettingsBackupRestore
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -164,10 +165,44 @@ fun SettingsScreen(
                 )
             }
 
-            // T17 seam: About / licenses (S16/S19, "one settings surface instead of two") joins this screen
-            // HERE, as its own section below the backup one — a section title, its rows, and a divider. It
-            // deliberately does not get a screen of its own: a second gear-like entry point is what S19
-            // decided against.
+            // About / licenses (S16, S19): its own section on this same surface — a section title, its rows and
+            // a divider. It deliberately does not get a screen of its own: a second gear-like entry point is what
+            // S19 decided against.
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            SettingsSectionTitle(text = stringResource(R.string.settings_about_title))
+            Text(
+                text = stringResource(R.string.settings_about_explanation),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+
+            // The whole notice is rendered, not truncated behind a link: Play's attribution requirement is that the
+            // notice is reachable in-app, and a legal text that a user has to expand is one more chance to get it
+            // wrong. It scrolls with the settings column, so 1,900 characters cost no extra interaction.
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_about_licenses_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = READIUM_LICENSE_ATTRIBUTION,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        text = READIUM_LICENSE_TEXT,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
             // The Scaffold's inner padding already carries the navigation-bar inset, so this is breathing
             // room under the last row, not a second inset.
             Spacer(modifier = Modifier.height(24.dp))

@@ -66,6 +66,33 @@ class BookRepositorySpoilerHeightWriteTest {
         assertEquals(1f, dao.writes[0].first, 1e-4f)
         assertEquals(0f, dao.writes[1].first, 1e-4f)
     }
+
+    @Test
+    fun `a non-finite height is rejected instead of clamped`() {
+        // The M5 advisory this closes (M6/T17, S16): `coerceIn(0f, 1f)` returns NaN unchanged, because NaN compares
+        // false against both bounds. A NaN in the column would then poison every geometry computation that reads the
+        // stored height, so the guard has to be here — at the last place before the write — and it has to be
+        // observable, not silent.
+        val failures = mutableListOf<Exception>()
+        val repository = BookRepository(
+            bookDao = dao,
+            bookmarkDao = SpoilerNoBookmarks(),
+            annotationDao = NoAnnotations,
+            scanLibrary = { throw UnsupportedOperationException("this test never scans") },
+            writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            logWriteFailure = { error -> failures += error },
+        )
+
+        repository.saveSpoilerHeight(bookId = "book-1", heightFraction = Float.NaN)
+        repository.saveSpoilerHeight(bookId = "book-2", heightFraction = Float.POSITIVE_INFINITY)
+        repository.saveSpoilerHeight(bookId = "book-3", heightFraction = Float.NEGATIVE_INFINITY)
+        // A rejected value must not poison the queue: the next real height still lands.
+        repository.saveSpoilerHeight(bookId = "book-4", heightFraction = 0.5f)
+
+        dao.awaitWrites(1)
+        assertEquals("only the finite height may reach the column", listOf(0.5f to "book-4"), dao.writes)
+        assertEquals("each rejection is reported, none is silent", 3, failures.size)
+    }
 }
 
 /** Records spoiler-height writes; mirrors the recording style of BookRepositoryPositionWriteTest. */

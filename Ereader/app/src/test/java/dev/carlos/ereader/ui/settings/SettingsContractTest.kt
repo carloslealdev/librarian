@@ -162,11 +162,18 @@ class SettingsContractTest {
             screen.contains("Icons.AutoMirrored.Filled.ArrowBack"),
         )
         assertTrue("back is wired to the caller", screen.contains("onClick = onBack"))
-        // T17: About/licenses joins this screen (S16/S19 "later hosting About/licenses"). The seam is
-        // documented so the next settings surface does not invent a second screen.
+        // T17: About/licenses joined this screen (S16/S19 "later hosting About/licenses"). The seam this
+        // test pinned as a documentation marker is now real content, so the pin moved with it — and it got
+        // STRICTER: the section must render the notice itself, not just be announced in a comment.
+        // DELIBERATELY UPDATED at M6/T17 (S20 precedent): the previous assertion required the literal
+        // "T17 seam" text, which described work that is now done. No other assertion in this test changed.
         assertTrue(
-            "the About/licenses seam is documented for T17",
-            screen.contains("T17 seam"),
+            "the About section is missing from the settings screen",
+            screen.contains("R.string.settings_about_title"),
+        )
+        assertTrue(
+            "the About section does not render the Readium notice it exists for",
+            screen.contains("READIUM_LICENSE_TEXT"),
         )
     }
 

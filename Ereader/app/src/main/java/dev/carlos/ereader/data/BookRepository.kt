@@ -425,6 +425,16 @@ class BookRepository internal constructor(
      * before the column.
      */
     fun saveSpoilerHeight(bookId: String, heightFraction: Float) {
+        // A non-finite height is not a value to clamp, it is a bug upstream (M6/T17, S16). `coerceIn(0f, 1f)`
+        // passes NaN straight through — NaN compares false against both bounds, so the clamp returns it
+        // unchanged — and a NaN would then reach the column and the mask geometry, where it poisons every
+        // later computation that reads the stored height. Rejecting it here keeps the stored contract (a
+        // finite 0..1 fraction) true no matter what the caller computes, and reports it through the same
+        // sink as a lost write so it is observable instead of silent.
+        if (!heightFraction.isFinite()) {
+            logWriteFailure(IllegalArgumentException("non-finite spoiler height for $bookId: $heightFraction"))
+            return
+        }
         positionWrites.trySend(
             PositionWrite.SpoilerHeight(
                 bookId = bookId,
