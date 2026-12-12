@@ -68,9 +68,15 @@ backticked JVM naming style is illegal in `androidTest` at minSdk 26. It fails a
 
 ## The residual half — a human's eyes and hands
 
+Status legend below: `[PASSED ...]` marks the items a human already judged this milestone, with the Log entry that
+records the evidence; every unmarked item is still open (most need the real phone, per each item's own text).
+
 - **Perceived smoothness with 1,000+ real files (R26/S15).** T16 measured statement counts on real SQLite (an emptied
   library went from 2,403 statements to 7; three full-table scans per rescan), but no frame timing and no real SAF
-  scan cost was ever measured. Fixture generator: `odd/tools/MakeSmokeFixtures.java` (1,200 valid EPUBs in ~3 s,
+  scan cost was ever measured. **[PASSED 2026-12-12 on the Pixel_7 AVD, API 34 — see Log L37]** rescan ~35 s for 1,200
+  EPUBs; the human judged the scroll smooth and the full pass (long scroll, all four sorts, status/format filters,
+  partial search) free of perceptible jank. `dumpsys gfxinfo` over the pass: 5,462 frames, 20.25% janky, p50 29 ms /
+  p90 61 ms / p95 73 ms — emulator virtual GPU, so those numbers bound the AVD path, not Pixel 7 silicon. Fixture generator: `odd/tools/MakeSmokeFixtures.java` (1,200 valid EPUBs in ~3 s,
   5.2 MB — the `mimetype` entry is STORED and FIRST, which is what makes them real OCF containers rather than zips
   of the right files).
 
