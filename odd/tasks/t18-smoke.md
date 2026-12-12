@@ -100,12 +100,17 @@ adb shell am start -n dev.carlos.ereader/.MainActivity
 - **The Pixel 7's own upgrade path** — installing this build over the one already on the phone and finding the real
   library, progress, bookmarks, annotations and theme intact. This is the only place the v5→v6→v7 upgrade meets data
   a human created.
-- **Also from the accumulated device lists (L23–L33)**: EPUB selection toolbar (3 rows; Copy kept, Share/Select-all/
-  Web-search intentionally absent per L25), decoration tap → detail sheet, sheet-over-pager sequencing, the EPUB ⋮
-  popup (4 entries incl. Annotations) at 360dp, annotation tint legibility over day/sepia/night, the PDF bar
-  (back + 4 actions), the PDF TOC sheet and its memory footprint, "keep screen on" in both readers, the search field
-  inside the 64dp bar with the IME up, backup sheet → SAF picker sequencing, theme repaint and picker contrast in
-  both themes, and the PDF slider/zoom hit areas.
+- **Also from the accumulated device lists (L23–L33)** — **[PASSED 2026-12-12, Pixel_7 AVD, Log L41]**: EPUB selection toolbar
+  (3 rows; Copy kept, Share/Select-all/Web-search intentionally absent per L25) — **this is where the smoke found the
+  T19 defect: all three actions were dead on WebView < 128; fixed and re-proven, see L39/L40**; decoration tap →
+  detail sheet; sheet-over-pager sequencing; the EPUB ⋮ popup (4 entries incl. Annotations) at 360dp; annotation
+  tint legibility over day/sepia/night; the PDF bar (back + 4 actions); the PDF TOC sheet **with a MEASURED memory
+  footprint: +8.7 MB (PSS 261 vs 252 MB), inside the 7.8–10.2 MB window T4 predicted for its 16-entry thumbnail
+  cache**; "keep screen on" — proven by a system-flag differential (toggle ON → `fl=KEEP_SCREEN_ON` on the reader
+  window, toggle OFF → gone; the AVD's own screen timeout is "never", so watching for the screen going dark is not
+  evidence here; the PDF side of the same global preference not separately confirmed); the search field inside the
+  64dp bar with the IME up (covered in the 360dp pass); backup sheet → SAF picker sequencing; theme repaint and
+  picker contrast in both themes; and the PDF slider/zoom hit areas.
 
 ## Emulator-runnable items that are NOT automated — exact commands
 
