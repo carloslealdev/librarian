@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import android.view.ActionMode
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
@@ -499,12 +500,19 @@ private fun ReadyRendition(
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Exception) {
-                    // A page that went away mid-selection reports nothing rather than failing the reader.
+                    // A page that went away mid-selection reports nothing rather than failing the
+                    // reader — but it must leave a trace: L39 hid in this swallow until the device
+                    // smoke caught it, and "the button does nothing" is all a user could see.
+                    Log.w("EpubReaderHost", "text selection read failed", error)
                     null
                 }
                 mode.finish()
 
                 val text = selection?.text
+                if (selection == null || text.isNullOrBlank()) {
+                    Log.w("EpubReaderHost", "selection action $action captured nothing to act on")
+                }
+
                 if (selection != null && !text.isNullOrBlank()) {
                     when (action) {
                         // The platform's Copy, reimplemented: the custom callback replaced it.

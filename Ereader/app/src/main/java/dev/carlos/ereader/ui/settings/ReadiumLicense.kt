@@ -52,4 +52,6 @@ internal val READIUM_LICENSE_TEXT: String = """
 /** The library the notice above covers, with the version this app pins. */
 internal const val READIUM_LICENSE_ATTRIBUTION: String =
     "Readium Kotlin Toolkit 3.4.0 — readium-shared, readium-streamer, readium-navigator, " +
-        "readium-navigator-web-reflowable"
+        "readium-navigator-web-reflowable. This app also ships a patched copy of the toolkit's " +
+        "reflowable-injectable-script.js (a one-line zoom fallback, " +
+        "readium/kotlin-toolkit#855), covered by the same license."
