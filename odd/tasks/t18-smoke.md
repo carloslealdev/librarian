@@ -109,7 +109,7 @@ adb shell am start -n dev.carlos.ereader/.MainActivity
 
 ## Emulator-runnable items that are NOT automated — exact commands
 
-### Large fonts (`font_scale` 2.0)
+### Large fonts (`font_scale` 2.0) — [PASSED 2026-12-12, Pixel_7 AVD, Log L38]
 
 ```bash
 adb shell settings put system font_scale 2.0
@@ -123,7 +123,7 @@ adb shell settings put system font_scale 1.0
 
 ### 360dp width (the most common Android width)
 
-Pixel 7 is 1080x2400 @ 420dpi ≈ 411dp wide; `density 480` turns 1080 px into 360dp.
+Pixel 7 is 1080x2400 @ 420dpi ≈ 411dp wide; `density 480` turns 1080 px into 360dp. **[PASSED 2026-12-12, Pixel_7 AVD, Log L38]**
 
 ```bash
 adb shell wm density 480
