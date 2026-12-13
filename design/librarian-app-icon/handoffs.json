@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-book-monogram.html",
+  "handoffs": {
+    "01-book-monogram.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-13T02:39:46.164Z",
+      "startedAt": "2026-12-13T02:40:38.304Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/m7a-github-release.md",
+      "note": "Implementing 01 Book monogram as the Android adaptive icon (vector foreground + navy background layer, template PNGs removed)"
+    }
+  }
+}

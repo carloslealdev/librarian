@@ -1,0 +1,10 @@
+{
+  "title": "Librarian app icon",
+  "brief": "Launcher icon (adaptive icon, foreground + background layers) for Librarian, a local-first Android e-reader for EPUB and PDF. Must stay legible at 48dp, work under circle/squircle masks, and match the app's identity: deep navy surfaces, warm paper, one amber accent.",
+  "feature": "odd/tasks/m7a-github-release.md",
+  "artboards": [
+    { "file": "01-book-monogram.html", "title": "Book monogram", "tradeoff": "Instantly reads as a reading app; the book glyph is the most crowded icon category", "width": 1200, "height": 800 },
+    { "file": "02-shelf-spines.html", "title": "Shelf spines", "tradeoff": "Most legible silhouette at 48dp and distinctive as a shelf; less literal about reading", "width": 1200, "height": 800 },
+    { "file": "03-ribbon-l.html", "title": "Ribbon L", "tradeoff": "Boldest and unique at tiny sizes; abstract, so the name carries the book connection", "width": 1200, "height": 800 }
+  ]
+}

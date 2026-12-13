@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Librarian — 03 Ribbon L</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#0E1220; color:#E9ECF5; padding:40px; }
+  h1 { font-size:22px; margin-bottom:4px; }
+  p.lead { color:#9AA3BC; margin-bottom:28px; font-size:14px; }
+  .row { display:flex; gap:32px; align-items:flex-start; flex-wrap:wrap; }
+  .card { background:#161C2E; border-radius:16px; padding:24px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:#8B94AE; margin-bottom:16px; }
+  .icon { border-radius:24%; overflow:hidden; }
+  svg { display:block; }
+  .launcher { display:flex; gap:20px; align-items:flex-end; background:#20293F; border-radius:18px; padding:18px; }
+  .launcher figure { text-align:center; font-size:10px; color:#B9C0D4; }
+  .launcher .icon { margin:0 auto 6px; }
+  .note { font-size:12px; color:#8B94AE; max-width:340px; line-height:1.5; }
+  .swatches { display:flex; gap:8px; margin-top:12px; }
+  .sw { width:44px; height:44px; border-radius:10px; border:1px solid #2A3350; }
+</style>
+</head>
+<body>
+<h1>03 · Ribbon L</h1>
+<p class="lead">Una sola cinta de marcapáginas en ámbar, con una "L" recortada en negativo. Minimalismo extremo: una forma, un color, una letra.</p>
+<div class="row">
+  <div class="card">
+    <h2>Icono (108 px adaptive)</h2>
+    <div class="icon" style="width:108px;height:108px">
+      <svg width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="Librarian: marcapáginas con L recortada">
+        <rect width="108" height="108" fill="#1B2440"/>
+        <path d="M36 20 L72 20 L72 88 L54 72 L36 88 Z" fill="#E8A33D"/>
+        <path d="M46 34 L56 34 L56 62 L68 62 L68 72 L46 72 Z" fill="#1B2440"/>
+      </svg>
+    </div>
+  </div>
+  <div class="card">
+    <h2>En el launcher</h2>
+    <div class="launcher">
+      <figure>
+        <div class="icon" style="width:48px;height:48px">
+          <svg width="48" height="48" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" fill="#1B2440"/><path d="M36 20 L72 20 L72 88 L54 72 L36 88 Z" fill="#E8A33D"/><path d="M46 34 L56 34 L56 62 L68 62 L68 72 L46 72 Z" fill="#1B2440"/></svg>
+        </div>48 px
+      </figure>
+      <figure>
+        <div class="icon" style="width:72px;height:72px">
+          <svg width="72" height="72" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" fill="#1B2440"/><path d="M36 20 L72 20 L72 88 L54 72 L36 88 Z" fill="#E8A33D"/><path d="M46 34 L56 34 L56 62 L68 62 L68 72 L46 72 Z" fill="#1B2440"/></svg>
+        </div>72 px
+      </figure>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Capas adaptive</h2>
+    <div class="row" style="gap:16px">
+      <figure style="text-align:center;font-size:10px;color:#B9C0D4">
+        <div class="icon" style="width:96px;height:96px"><svg width="96" height="96" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" fill="#1B2440"/></svg></div>
+        background
+      </figure>
+      <figure style="text-align:center;font-size:10px;color:#B9C0D4">
+        <div class="icon" style="width:96px;height:96px"><svg width="96" height="96" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" fill="#2A3350"/><path d="M36 20 L72 20 L72 88 L54 72 L36 88 Z" fill="#E8A33D"/><path d="M46 34 L56 34 L56 62 L68 62 L68 72 L46 72 Z" fill="#1B2440"/></svg></div>
+        foreground
+      </figure>
+    </div>
+    <div class="swatches">
+      <div class="sw" style="background:#1B2440"></div>
+      <div class="sw" style="background:#E8A33D"></div>
+    </div>
+    <p class="note" style="margin-top:12px">La más atrevida y la que mejor aguanta tamaños mínimos: sin detalles internos que se pierdan. La contra: sin el nombre, "marcapáginas" no dice "librería" — el branding carga con esa conexión.</p>
+  </div>
+</div>
+</body>
+</html>
