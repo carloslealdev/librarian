@@ -57,10 +57,51 @@ Tech debt (tracked in Engram: e-reader-android-tech-debt-followups):
 - `saveSpoilerHeight` clamps with `coerceIn(0f, 1f)`, which passes NaN through unchanged (advisory
   from the M5 migration verification) — guard non-finite input
 
-## ⬜ M7 — Release
+## ⬜ M7a — Open-source release on GitHub (user decision 2026-12-12, planned)
 
-- CI: unit tests + lint + debug build on every PR (R31)
-- Signed release build (R8 optimized, Play App Signing) (R32)
+**DECIDED 2026-12-12** (user request, evaluated and endorsed): publish the app **open source on
+GitHub FIRST** — people download the APK from GitHub Releases and sideload it — with the **Play
+Store LATER**. Feasibility verdict: VIABLE and advisable as an intermediate step. GitHub APK
+distribution does not block Play later (both coexist), it validates the app on real phones before a
+store listing (exactly the T18 remainder), and M6/T11's backup/restore JSON already covers data
+migration if a GitHub user later installs the Play build under a different signature. TWO HONEST
+COSTS named up front: (1) **Android vitals (T14/R34) reports NOTHING for sideloaded APKs** — GitHub
+users' crashes stay invisible unless they file Issues (crash reporting for sideload builds is an
+OPEN PRODUCT DECISION below); (2) the repo needs LICENSE + third-party attribution IN THE REPO,
+not only in-app.
+
+**BLOCKING DECISIONS (the owner's):** the LICENSE for the app's own code (MIT or Apache-2.0
+recommended for the Android ecosystem; GPL-3.0 is the copyleft option), and the repository
+name/visibility/account.
+
+**TASKS (in order):**
+
+- M7a-T1 · Release signing: generate the release keystore, a **validated backup of keystore +
+  password** (losing it means NO update path over installed copies — irreversible, so backup is
+  tested, not assumed), Gradle `signingConfig` with no secrets in the repo, and a release-signed APK
+  that installs over the debug one. `Risk: item 1/5` → independent verification.
+- M7a-T2 · Release build hardening: R8/minify ON (**never exercised — every smoke ran debug**), keep
+  rules proven against Readium/Room/kotlinx-serialization, then the T18 real-phone remainder run
+  **on the release build** (pill ring at real DPI, haptics, brightness, storage latency, v5→v6→v7
+  upgrade over a real library).
+- M7a-T3 · Repository hygiene: LICENSE file, README (what it is, screenshots, sideload instructions
+  incl. Android's "install unknown apps", minSdk 26 = Android 8+), THIRD_PARTY_LICENSES/NOTICE
+  (Readium BSD-3 **verbatim** from `ui/settings/ReadiumLicense.kt` + the Apache-2.0 inventory of
+  androidx/media3/Kotlin — that inventory IS M7/R33), a user-facing privacy note adapted from
+  `docs/DATA_SAFETY.md`, and a changelog.
+- M7a-T4 · GitHub Release: create the repo (owner's action/authorization — publishing), decide the
+  branch delivery (the m1..m6 branches are unmerged — owner's call), tag **v0.1.0**, publish the
+  signed APK + SHA-256 checksum + release notes; optionally GitHub Actions building the APK per tag
+  (which folds R31 CI in).
+- **OPEN PRODUCT DECISION** (not blocking v0.1): crash reporting for sideloaded users — keep
+  Issues-only (zero SDK, the T14 decision stands) or revisit a crash SDK for GitHub builds only.
+
+## ⬜ M7b — Play Store (after M7a)
+
+- CI: unit tests + lint + debug build on every PR (R31) — folds into M7a-T4 if Actions is adopted
+- Signed release build for Play: R8 + **Play App Signing** (R32) — NOTE the signature story for
+  users migrating from GitHub: different signatures cannot update over each other, and
+  M6/T11 backup/restore is the migration path (say so in the README)
 - Play Store listing: description, screenshots, privacy policy (R33)
 - Play Data Safety form matching reality — trivially accurate (local-only, D1/D2) (R27)
 - Run the full PRD Definition of Done (docs/PRD.md §6)
