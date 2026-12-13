@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Release signing material (M7a/T1): the release key and its credentials stay out of version
+# control for good — a leaked signing key can only be fixed by rotating it, and rotation kills the
+# update path of every existing install. Kept in the owner's password manager instead.
+/keystore/
+/keystore.properties
