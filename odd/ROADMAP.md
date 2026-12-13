@@ -57,7 +57,9 @@ Tech debt (tracked in Engram: e-reader-android-tech-debt-followups):
 - `saveSpoilerHeight` clamps with `coerceIn(0f, 1f)`, which passes NaN through unchanged (advisory
   from the M5 migration verification) — guard non-finite input
 
-## ⬜ M7a — Open-source release on GitHub (user decision 2026-12-12, planned)
+## ✅ M7a — Open-source release on GitHub (user decision 2026-12-12)
+
+**COMPLETE AND PUBLISHED 2026-12-12/13** (session closed by the user's explicit stop: "actualiza y guarda la lista de pendientes y retomamos luego"). Public: **https://github.com/carloslealdev/librarian** — releases **v0.1.0** and **v0.1.1** (`librarian-0.1.x.apk` + `SHA256SUMS.txt` each; v0.1.1 SHA-256 `6a1946f2…ac25b8`), all branches pushed (m1..m6 + m7a + main). Done: T1 release signing (keystore + gitignored credentials + release-only signingConfig + fail-loud guard; owner has the backup; verify PASS 5/5), T2 release smoke with R8 green on the AVD, T3 repo hygiene (LICENSE MIT, README, THIRD_PARTY_LICENSES, PRIVACY, CHANGELOG; 688/688 with the icon pins), T4 publishing, T5 the "Book monogram" launcher icon (chosen at the design canvas; the two alternative directions live in `design/librarian-app-icon/`). Full evidence: `odd/tasks/m7a-github-release.md` Log L1–L8. **RESUME POINT for the next session (in order):** (1) the T18 REAL-PHONE remainder on the owner's Pixel 7, best run over the published `librarian-0.1.1.apk`: the anti-spoiler pill's 1dp ring at physical DPI (T13/S12), haptics, perceived brightness, real storage latency, and the v5→v6→v7 upgrade over a real library; (2) then M7b below; open product decisions: crash reporting for sideloaded installs (vitals is Play-only) and the library-folder change gap (no UI route once books exist, `LibraryScreen.kt:927`).
 
 **DECIDED 2026-12-12** (user request, evaluated and endorsed): publish the app **open source on
 GitHub FIRST** — people download the APK from GitHub Releases and sideload it — with the **Play
@@ -119,4 +121,4 @@ name/visibility/account.
   the real paths; library field semantics/units must be verified against sources (Readium fontSize
   is a multiplier, minMargins a factor); KSP/AGP pairing needs `android.disallowKotlinSourceSets=false`.
 - Resume protocol: mem_context → mem_search (project-scoped) → feature doc `odd/tasks/*.md` →
-  reconcile tasks → continue at the next unfinished milestone (M5).
+  reconcile tasks → continue at the next unfinished work (the T18 real-phone smoke, then M7b).
