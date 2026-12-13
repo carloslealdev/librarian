@@ -132,7 +132,9 @@ new build picks them up on the next scan.
 
 ## Screenshots
 
-Screenshots will be added before the first release.
+| Library | EPUB reader | PDF contents |
+| --- | --- | --- |
+| ![Library grid with reading status](docs/screenshots/01-library.png) | ![EPUB reader with the chapter position pill](docs/screenshots/02-epub-reader.png) | ![PDF contents sheet with page thumbnails](docs/screenshots/03-pdf-reader.png) |
 
 ## License
 
