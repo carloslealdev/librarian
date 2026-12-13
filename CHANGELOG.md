@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.1] — 2026-12-12
+
+### Changed
+
+- The app is now named **Librarian** (launcher label and user-facing docs; the package id stays
+  `dev.carlos.ereader`, so it updates in place over v0.1.0).
+- New launcher icon: the "Book monogram" adaptive icon (navy field, warm-paper pages, amber bookmark
+  ribbon) replaces the template's default icon.
+
 ## [v0.1.0] — 2026-12-12
 
 The first public release: a signed, optimized APK published on GitHub Releases for sideloading. The
@@ -76,5 +85,6 @@ version; nothing is announced ahead of being implemented.
 - Crash reports do not reach the developer for sideloaded installs (Android vitals is Play-only).
   Please report problems as GitHub Issues.
 
-[Unreleased]: ../../compare/v0.1.0...HEAD
+[Unreleased]: ../../compare/v0.1.1...HEAD
+[v0.1.1]: ../../releases/tag/v0.1.1
 [v0.1.0]: ../../releases/tag/v0.1.0
