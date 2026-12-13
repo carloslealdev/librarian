@@ -1,4 +1,4 @@
-# Ereader
+# Librarian
 
 An offline reader for **EPUB** and **PDF** books on Android. Point it at a folder on your phone or
 tablet and it builds your library from the files already there — covers, metadata, reading progress,
@@ -85,7 +85,7 @@ The app is distributed as a signed APK attached to a GitHub release.
    path varies slightly between Android versions and manufacturers.
 3. Open the downloaded file and confirm the install. Android will warn you that the app comes from
    outside the Play Store — that is expected for a sideloaded build.
-4. Launch **Ereader** and choose the folder that holds your EPUB and PDF files.
+4. Launch **Librarian** and choose the folder that holds your EPUB and PDF files.
 
 If the release notes include a SHA-256 checksum, you can verify the download before installing it
 (`sha256sum app-release.apk`, or `certutil -hashfile app-release.apk SHA256` on Windows).
@@ -94,7 +94,7 @@ If the release notes include a SHA-256 checksum, you can verify the download bef
 
 ## Privacy
 
-Ereader is a local-only reader:
+Librarian is a local-only reader:
 
 - **Your reading data stays on your device.** Books are read from the folder you granted. Reading
   progress, reading status, bookmarks, annotations, reader settings and the app theme are stored in

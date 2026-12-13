@@ -1,6 +1,6 @@
 # Privacy note
 
-**Short version: Ereader keeps your reading on your device. It collects nothing, sends nothing, and
+**Short version: Librarian keeps your reading on your device. It collects nothing, sends nothing, and
 has no account.**
 
 This note applies to the builds published on GitHub Releases (sideloaded signed APKs) and to the Play

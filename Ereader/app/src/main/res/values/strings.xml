@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Ereader</string>
+    <string name="app_name">Librarian</string>
     <string name="library_title">Library</string>
     <string name="switch_to_list">Switch to list layout</string>
     <string name="switch_to_grid">Switch to grid layout</string>
