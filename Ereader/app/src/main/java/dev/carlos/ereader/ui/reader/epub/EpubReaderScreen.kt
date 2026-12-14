@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +55,8 @@ import dev.carlos.ereader.data.BookRepository
 import dev.carlos.ereader.data.ReaderBrightness
 import dev.carlos.ereader.data.ReaderPreferences
 import dev.carlos.ereader.data.ReaderSettings
+import dev.carlos.ereader.data.ReaderTheme
+import dev.carlos.ereader.data.effectiveReaderTheme
 import dev.carlos.ereader.data.local.AnnotationEntity
 import dev.carlos.ereader.data.local.BookmarkEntity
 import dev.carlos.ereader.model.Book
@@ -62,6 +65,7 @@ import dev.carlos.ereader.ui.reader.ReaderBrightnessEffect
 import dev.carlos.ereader.ui.reader.ReaderKeepScreenOnEffect
 import dev.carlos.ereader.ui.reader.rememberReaderPreferences
 import dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerFilter
+import dev.carlos.ereader.ui.theme.LocalAppDarkTheme
 import java.time.LocalDate
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -160,6 +164,21 @@ fun EpubReaderScreen(
     // re-paginated twice, and the position the user resumes at would be the second layout's.
     val storedSettings by preferences.settings.collectAsState(initial = null)
     val settings = storedSettings
+
+    // M8/T1 (S1): "el tema oscuro deberia cambiar automaticamente el tema de los lectores a night".
+    // The rule is [effectiveReaderTheme] (pure, tested): a dark app opens this reader at NIGHT, and a
+    // theme the user picks here wins for the rest of the session (their words: "Auto al entrar, tu
+    // elección gana"). The dark flag arrives already resolved from ui/theme ([LocalAppDarkTheme]) — this
+    // screen never sees how the app theme was configured, only whether it is dark.
+    val appDarkTheme = LocalAppDarkTheme.current
+    // Keyed by book so navigating to another book re-opens it at NIGHT in dark mode; saveable so a
+    // rotation does not quietly reset what the user just chose.
+    var sessionThemeChoice by rememberSaveable(book?.id) { mutableStateOf<ReaderTheme?>(null) }
+    val effectiveTheme = effectiveReaderTheme(
+        appDarkTheme = appDarkTheme,
+        storedTheme = settings?.theme ?: ReaderTheme.DAY,
+        sessionChoice = sessionThemeChoice,
+    )
 
     // S3 "brightness": the window override is applied while this screen is in the composition and
     // removed when it leaves (see ReaderBrightnessEffect). Follow-system is the default, and passing the
@@ -391,7 +410,10 @@ fun EpubReaderScreen(
                         val sessionEpochDay = remember(current.id) { LocalDate.now().toEpochDay() }
                         EpubReaderHost(
                             book = current,
-                            settings = settings,
+                            // The page theme is the S1 policy's answer; every other setting is the stored
+                            // one. `copy` keeps the data-class equality, so a recomposition that changes
+                            // nothing does not re-style the rendition.
+                            settings = settings.copy(theme = effectiveTheme),
                             navigationState = navigationState,
                             // S5 + S6 (M4/T6): the host installs the search runner and the bookmark
                             // capture, because it is the only place with the open publication and the
@@ -432,9 +454,15 @@ fun EpubReaderScreen(
                         // M5/T3 (S3/R23): the anti-spoiler mask over the rendition, persisted per
                         // book. Composed *after* the host so it paints over the text, and *before*
                         // the slider so the slider keeps winning hit-testing for its own thumb.
+                        //
+                        // M8/T3 (S3): the drag pill stacks on whatever bottom chrome is below it
+                        // ("justo encima de la pill del contador de paginas"), so the chrome reports its
+                        // measured height here and the pill never floats over the page's last lines.
+                        var bottomChromeHeightPx by remember { mutableStateOf<Int?>(null) }
                         AntiSpoilerFilter(
                             bookId = current.id,
                             storedHeightFraction = current.spoilerHeightFraction,
+                            bottomChromeHeightPx = bottomChromeHeightPx,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
@@ -457,12 +485,16 @@ fun EpubReaderScreen(
                                 onSeek = { value ->
                                     navigationState.seekTo(EpubProgress.progression(value))
                                 },
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { bottomChromeHeightPx = it.height },
                             )
                         } else {
                             EpubChapterPositionPill(
                                 position = navigationState.chapterPosition,
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { bottomChromeHeightPx = it.height },
                             )
                         }
                     }
@@ -477,13 +509,19 @@ fun EpubReaderScreen(
     if (settingsSheetOpen) {
         EpubReadingSettingsSheet(
             // Settings are non-null whenever the action is reachable; the defaults keep the sheet
-            // renderable for the one frame between a tap and the store's answer.
-            settings = settings ?: ReaderSettings(),
+            // renderable for the one frame between a tap and the store's answer. The sheet shows (and
+            // edits) the theme that is actually painted, so in a dark app it opens on Night.
+            settings = (settings ?: ReaderSettings()).copy(theme = effectiveTheme),
             onFontSizeChange = { value -> scope.launch { preferences.setFontSize(value) } },
             onFontFamilyChange = { value -> scope.launch { preferences.setFontFamily(value) } },
             onLineHeightChange = { value -> scope.launch { preferences.setLineHeight(value) } },
             onMarginsChange = { value -> scope.launch { preferences.setMargins(value) } },
-            onThemeChange = { value -> scope.launch { preferences.setTheme(value) } },
+            // S1's session rule: the manual choice wins until this book closes, so it is recorded here
+            // *and* stored globally (the light-mode behaviour is unchanged).
+            onThemeChange = { value ->
+                sessionThemeChoice = value
+                scope.launch { preferences.setTheme(value) }
+            },
             onBrightnessChange = { value -> scope.launch { preferences.setBrightness(value) } },
             onKeepScreenOnChange = { value -> scope.launch { preferences.setKeepScreenOn(value) } },
             onDismissRequest = { settingsSheetOpen = false },

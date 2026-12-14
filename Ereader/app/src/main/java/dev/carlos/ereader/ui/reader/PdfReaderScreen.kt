@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -624,9 +625,15 @@ private fun PdfPager(
         // M5/T3 (S3/R23): the anti-spoiler mask over the page, persisted per book. After the pager
         // so it paints over the bitmap, before the bottom chrome so the slider/page indicator keeps
         // winning hit-testing where they overlap.
+        //
+        // M8/T3 (S3): the drag pill stacks on whatever bottom chrome is below it ("justo encima de
+        // la pill del contador de paginas"), so the chrome reports its measured height here and the
+        // pill never floats over the page's last lines.
+        var bottomChromeHeightPx by remember { mutableStateOf<Int?>(null) }
         AntiSpoilerFilter(
             bookId = book.id,
             storedHeightFraction = book.spoilerHeightFraction,
+            bottomChromeHeightPx = bottomChromeHeightPx,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -637,7 +644,9 @@ private fun PdfPager(
                 // A jump, not an animated scroll: the user asked for a specific page, so sliding
                 // through the pages in between would rasterize every one of them for nothing.
                 onPageSelected = { page -> scope.launch { pagerState.scrollToPage(page) } },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { bottomChromeHeightPx = it.height },
             )
         } else {
             // Without the slider (chrome hidden, or a single-page document) the page number stays:
@@ -645,7 +654,9 @@ private fun PdfPager(
             PageIndicator(
                 currentPage = pagerState.currentPage,
                 pageCount = pageCount,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { bottomChromeHeightPx = it.height },
             )
         }
     }

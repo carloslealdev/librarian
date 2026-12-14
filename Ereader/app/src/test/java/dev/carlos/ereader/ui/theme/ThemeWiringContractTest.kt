@@ -131,10 +131,14 @@ class ThemeWiringContractTest {
     }
 
     @Test
-    fun `the reader page theme stays an independent layer`() {
-        // S19/R14: the app theme and the page theme (day / sepia / night) are independent. The page theme
-        // is applied by Readium inside the rendition, so nothing in the reader path may read the app mode —
-        // otherwise switching the app to dark would silently repaint every book.
+    fun `the reader learns only whether the app is dark, never the mode`() {
+        // S19/R14: the page theme (day / sepia / night) is applied by Readium inside the rendition and
+        // stays an independent layer. M8/T1 (S1: "el tema oscuro deberia cambiar automaticamente el tema
+        // de los lectores a night") adds exactly ONE rule on top: a dark app opens the reader at NIGHT,
+        // and the user's own choice wins for the session (data.effectiveReaderTheme). What must still
+        // not cross the boundary is the app theme *mode*: the reader consumes the already-resolved dark
+        // flag (LocalAppDarkTheme) and never resolves it again, or two places would disagree about "is
+        // the app dark" in a way only a screenshot would show.
         val readerSources = mainSourcesIn("ui/reader")
         assertTrue("the reader sources must exist", readerSources.isNotEmpty())
         assertEquals(
@@ -146,6 +150,18 @@ class ThemeWiringContractTest {
             "no reader source may nest the app theme",
             emptyList<String>(),
             readerSources.filterValues { it.contains("EreaderTheme") }.keys.toList(),
+        )
+        assertEquals(
+            "no reader source may resolve the app theme itself",
+            emptyList<String>(),
+            readerSources
+                .filterValues { it.contains("isSystemInDarkTheme") || it.contains("resolveDarkTheme") }
+                .keys
+                .toList(),
+        )
+        assertTrue(
+            "the wrapper publishes the resolved flag for the readers",
+            text("ui/theme/Theme.kt").contains("LocalAppDarkTheme provides darkTheme"),
         )
 
         // …and the engine still maps the three page themes exactly as M4 established.

@@ -146,6 +146,10 @@ object AntiSpoilerGeometry {
      * Material3 `Surface` whose height adds up to 12 (Surface vertical padding) + 6 (Row vertical
      * padding) + 48 (the Slider's minimum interactive size) + 6 + 12 = 84 dp. The drag pill has to
      * clear this whole footprint, not just the visible slider bar.
+     *
+     * Since M8/T3 this is also the *pre-measurement* fallback of [pillPlacement]: the readers pass
+     * the height of the chrome they actually compose (slider card or page-counter pill), and before
+     * the first layout has measured it the pill starts here — where it sat before M8/T3.
      */
     const val SLIDER_CARD_HEIGHT_DP = 84
 
@@ -167,24 +171,33 @@ object AntiSpoilerGeometry {
     )
 
     /**
-     * Placement of the drag pill relative to the bottom chrome it has to clear (M5/T3 fix).
+     * Placement of the drag pill relative to the bottom chrome it has to clear (M5/T3 fix; M8/T3
+     * generalizes *which* chrome, spec S3).
      *
      * WHY this is a rule and not two constants: the pill used to be lifted by 48 dp while the
      * readers' slider card is 84 dp tall, so with the slider visible the pill sat *behind* the card
      * and the slider's own ~64 dp gesture band stole its lower half — the mask gesture was
-     * unreachable instead of merely low. Expressing the placement from the card it clears keeps the
-     * two numbers consistent:
-     *  - `liftDp` >= [sliderCardDp]: the pill's bottom edge is at the card's top edge, never inside
-     *    the card's hit area.
+     * unreachable instead of merely low. Expressing the placement from the chrome it clears keeps
+     * the two numbers consistent:
+     *  - `liftDp` == the chrome height: the pill's bottom edge is at the chrome's top edge, never
+     *    inside its hit area.
      *  - `edgeZoneDp` >= `liftDp` + [pillHeightDp] + [EDGE_ZONE_MARGIN_DP]: the zone
      *    [AntiSpoilerDrag.isEdgeStart] compares against reaches above the pill's top edge (plus one
      *    margin), so a drag that starts on the pill is always claimed.
      *
+     * M8/T3 (S3): "la pill del filtro anti spoiler actualmente tapa las ultimas lineas de la
+     * paguina". The bottom chrome is not always the 84 dp slider card: with the chrome hidden the
+     * readers fall back to their page-counter pill ("justo encima de la pill del contador de
+     * paginas", ~40 dp of text and padding), and the old fixed lift left the drag pill floating over
+     * the page's last lines. The reader measures the chrome that is actually on screen and passes it
+     * here; `null` means "not measured yet" (the first composition, before layout) and falls back to
+     * [SLIDER_CARD_HEIGHT_DP], so the pill settles one frame later instead of flashing at the edge.
+     *
      * Negative inputs clamp to 0: a negative lift would push the pill out of the box, a negative
      * zone would make every gesture fail the edge check.
      */
-    fun pillPlacement(sliderCardDp: Int, pillHeightDp: Int): PillPlacement {
-        val lift = sliderCardDp.coerceAtLeast(0)
+    fun pillPlacement(bottomChromeDp: Int?, pillHeightDp: Int): PillPlacement {
+        val lift = (bottomChromeDp ?: SLIDER_CARD_HEIGHT_DP).coerceAtLeast(0)
         val pill = pillHeightDp.coerceAtLeast(0)
         return PillPlacement(
             liftDp = lift,

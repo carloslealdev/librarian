@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -551,7 +552,16 @@ private fun BookCard(
                 ),
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                BookCover(book = book, modifier = Modifier.fillMaxWidth().height(140.dp))
+                // M8/T2 (S2): "los cards de los libros cuando se muestran en grid no muestran la portada
+                // completa de los libros". The cover box takes the book's own 2:3 proportion and the cover
+                // *fits* inside it, so nothing is cropped: the card grows taller instead of the cover
+                // losing its top and bottom (the old fixed 140.dp box cropped both, because a grid column
+                // is wider than 2:3). The list row keeps its own fixed box and Crop.
+                BookCover(
+                    book = book,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT_RATIO),
+                    contentScale = ContentScale.Fit,
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = book.title,
@@ -771,6 +781,15 @@ private fun rememberReadingStatusWriter(): (Book, ReadingStatus?) -> Unit {
 }
 
 /**
+ * Width:height of a grid cover box (M8/T2, S2) — a book cover's own proportion, the one the list row
+ * already approximated with its 44x62 dp box. WHY a constant here and not a magic pair per call site:
+ * the ratio is the *reason* the whole cover is visible, so it is named once and the card below derives
+ * its height from it (`aspectRatio` on a `fillMaxWidth` box) instead of a fixed dp height that every
+ * column width crops differently.
+ */
+private const val COVER_ASPECT_RATIO = 2f / 3f
+
+/**
  * Cover placeholder: real covers arrive in M2 (R2 says covers visible for all books).
  * The color distinguishes format so the layout is testable today.
  */
@@ -778,6 +797,9 @@ private fun rememberReadingStatusWriter(): (Book, ReadingStatus?) -> Unit {
 private fun BookCover(
     book: Book,
     modifier: Modifier = Modifier,
+    // Crop is the historical default (the list row): the caller that wants the whole cover — the grid,
+    // since M8/T2 — says so. Keeping the default is what makes the list byte-identical to before.
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     // Real cover cached on disk (S4); decode failures fall back to the placeholder.
     val cover = book.coverPath?.let { path ->
@@ -787,7 +809,7 @@ private fun BookCover(
         Image(
             bitmap = cover.asImageBitmap(),
             contentDescription = book.title,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = modifier.clip(RoundedCornerShape(8.dp)),
         )
         return
