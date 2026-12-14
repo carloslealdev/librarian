@@ -70,7 +70,9 @@ balanced, full) are configurable globally. It works over both EPUB and PDF.
 - **Backup / restore** of reading data as a JSON file through the system file picker: reading
   progress, reading-status overrides, bookmarks and annotations. Restoring replaces the current
   reading data; your book files are never touched.
-- **App theme**: light, dark, or follow system (separate from the reader's page theme).
+- **App theme**: light, dark, or follow system. The reader keeps its own page theme (day, sepia,
+  night): a dark app opens the EPUB reader at night, and a theme you pick while reading wins until
+  you close the book.
 - **Accessibility**: TalkBack labels on the controls, layouts that survive large system font sizes
   (up to 2.0), and WCAG AA contrast in both app themes and all three page themes.
 
