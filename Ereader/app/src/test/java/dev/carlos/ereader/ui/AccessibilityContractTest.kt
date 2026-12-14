@@ -141,10 +141,10 @@ class AccessibilityContractTest {
      * or a gesture handle.
      */
     private val allowedFixedHeights = mapOf(
-        "ui/library/LibraryScreen.kt" to listOf(
-            ".height(140.dp)" to "the grid card's cover art (an image; the title, author, metadata and " +
-                "status badge under it size themselves)",
-        ),
+        // M8/T2 (S2) removed the grid card's one fixed height (".height(140.dp)", the cover art): the cover
+        // box now derives its height from the cover's own 2:3 proportion (`aspectRatio` on a full-width
+        // box), so nothing in the library claims a fixed height any more and the card grows with its
+        // column. It is gone from this list on purpose — see the staleness check below.
         "ui/reader/spoiler/AntiSpoilerOverlay.kt" to listOf(
             ".height(AntiSpoilerGeometry.PILL_HEIGHT_DP.dp)" to "the drag pill: a gesture handle with no " +
                 "text, and the number the edge-zone arithmetic is derived from",
