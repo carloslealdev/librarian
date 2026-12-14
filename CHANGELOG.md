@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.0] — 2026-12-13
+
+### Changed
+
+- A dark app now opens the EPUB reader at **night**. A theme you pick while reading wins until you
+  close the book, and a light app keeps its stored page theme. The PDF reader is unchanged: its
+  pages are bitmaps and have no page theme.
+
+### Fixed
+
+- Library grid cards show the **whole** cover again: the cover box takes the book's own 2:3
+  proportion and the card grows taller, instead of cropping the cover's top and bottom (the list
+  view was already correct).
+- The anti-spoiler drag pill no longer covers the page's last lines: it now sits directly on top of
+  whatever bottom chrome is on screen — the progress slider card or the page-counter pill — instead
+  of a fixed distance from the bottom edge.
+
 ## [v0.1.1] — 2026-12-12
 
 ### Changed
