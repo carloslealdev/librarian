@@ -47,10 +47,16 @@ estoy evaluando en vario modelos y me parece que alli no tapa el texto"
 
 ## Tasks
 
-- **T1** Reader page theme follows app dark mode at entry (EPUB), manual choice wins for the session. S1. Route: inline (test-first where JVM-applicable). Commit: pending
-- **T2** Grid card shows the full cover (2:3 + Fit), card grows taller; list row untouched. S2. Route: inline. Commit: pending
-- **T3** Anti-spoiler pill stacks above the live bottom chrome instead of a fixed 84 dp lift. S3. Route: inline (geometry stays pure-JVM testable). Commit: pending
-- **T4** Verification: `:app:testDebugUnitTest`, `:app:assembleDebug`, per-task evidence, close the feature. All specs. Route: inline. Commit: pending
+- **T1** Reader page theme follows app dark mode at entry (EPUB), manual choice wins for the session. S1. Route: inline (test-first where JVM-applicable). Commit: `b2f976b` ✅ done
+- **T2** Grid card shows the full cover (2:3 + Fit), card grows taller; list row untouched. S2. Route: inline. Commit: `bff10af` ✅ done
+- **T3** Anti-spoiler pill stacks above the live bottom chrome instead of a fixed 84 dp lift. S3. Route: inline (geometry stays pure-JVM testable); the contrast-probe adaptation delegated to one bounded `gentle-ai-worker`. Commit: `f12d918` ✅ done
+- **T4** Verification: `:app:testDebugUnitTest`, `:app:assembleDebug`, per-task evidence, close the feature. All specs. Route: inline. Commit: `this one` ✅ done
+
+**Delivery / slice boundary:** the branch carries one self-contained reviewable commit per task
+(`41ec3e0` plan, `b2f976b` T1, `bff10af` T2, `f12d918` T3) — 631 authored changed lines in total, past
+the ~400-line slice. The delivery strategy is the commit-per-work-unit split itself: review T1, T2 and
+T3 one commit at a time, each with its own tests and docs, and never as one 631-line diff. Push, PR and
+merge remain the user's decision.
 
 ## Log
 
@@ -71,3 +77,15 @@ estoy evaluando en vario modelos y me parece que alli no tapa el texto"
 - **L3** — Decisions recorded from the user's questionnaire answers (see each `## Specs` "Decision"
   line): S1 = auto at entry / manual choice wins the session, EPUB only; S2 = full cover, taller
   card; S3 = pill stacked right above the page-counter pill.
+- **L4** — T3 design note: the pill's lift is derived from the *measured* bottom chrome
+  (`onSizeChanged` in both readers), not from a per-chrome constant, because the page-counter pill is
+  text (`labelMedium`) and grows with fontScale — a fixed 40 dp lift would overlap it at 2.0 and
+  reintroduce the documented M5/T3 hit-theft bug. `null` (pre-measurement) falls back to the old 84 dp
+  lift, so the pill settles one frame later instead of flashing at the bottom edge.
+- **L5** — Verification evidence (T4): `:app:testDebugUnitTest` BUILD SUCCESSFUL — 691 tests,
+  0 failures, 0 errors (includes the 3 new ReaderThemePolicyTest cases and the rewritten
+  AntiSpoilerGeometryTest placement rules). `:app:assembleDebug` BUILD SUCCESSFUL in 7 s. The WCAG
+  probe (ThemeContrastTest, via the bounded worker) walks all three pill bands (84..112, 56..84,
+  40..68) — 900 samples, minimum identifying contrast 3.42:1 ≥ 3:1. Not verified here: on-device
+  visual behaviour of the three fixes (grid cover proportions, pill position against the counter pill,
+  NIGHT on a dark app) — no instrumented test covers the readers or the grid, so this is a human check.
