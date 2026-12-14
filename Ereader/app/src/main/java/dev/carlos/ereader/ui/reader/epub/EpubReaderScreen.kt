@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -453,9 +454,15 @@ fun EpubReaderScreen(
                         // M5/T3 (S3/R23): the anti-spoiler mask over the rendition, persisted per
                         // book. Composed *after* the host so it paints over the text, and *before*
                         // the slider so the slider keeps winning hit-testing for its own thumb.
+                        //
+                        // M8/T3 (S3): the drag pill stacks on whatever bottom chrome is below it
+                        // ("justo encima de la pill del contador de paginas"), so the chrome reports its
+                        // measured height here and the pill never floats over the page's last lines.
+                        var bottomChromeHeightPx by remember { mutableStateOf<Int?>(null) }
                         AntiSpoilerFilter(
                             bookId = current.id,
                             storedHeightFraction = current.spoilerHeightFraction,
+                            bottomChromeHeightPx = bottomChromeHeightPx,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
 
@@ -478,12 +485,16 @@ fun EpubReaderScreen(
                                 onSeek = { value ->
                                     navigationState.seekTo(EpubProgress.progression(value))
                                 },
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { bottomChromeHeightPx = it.height },
                             )
                         } else {
                             EpubChapterPositionPill(
                                 position = navigationState.chapterPosition,
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { bottomChromeHeightPx = it.height },
                             )
                         }
                     }

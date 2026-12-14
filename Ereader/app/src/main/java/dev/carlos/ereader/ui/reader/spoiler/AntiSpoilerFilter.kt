@@ -26,27 +26,26 @@ import dev.carlos.ereader.data.ReaderPreferences
 import dev.carlos.ereader.ui.reader.rememberReaderPreferences
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** How long the filter waits after the mask settles before writing its height to the database. */
 private const val SPOILER_HEIGHT_WRITE_DEBOUNCE_MS = 500L
 
 /**
  * Where the drag pill sits relative to the bottom edge, and how much of that edge the filter may
- * claim as a drag start — both derived from the readers' bottom slider card by
+ * claim as a drag start — both derived from the bottom chrome the pill stacks on by
  * [AntiSpoilerGeometry.pillPlacement].
  *
- * WHY it is derived: both readers float their bottom chrome in that corner
- * ([dev.carlos.ereader.ui.reader.ReaderPageSlider] and its EPUB counterpart are `BottomCenter`
- * Material3 slider cards, 84 dp tall including their padding). A pill lifted by less than the card
- * would sit *behind* the card, and the slider is composed after the filter, so it would win
- * hit-testing and steal the pill's lower half — the mask gesture became unreachable, not just low.
- * Lifting the pill by the card's full height keeps one visual lane per control, and deriving the
- * edge zone from that same number stops the two constants from drifting apart again.
+ * WHY it is derived: both readers float their bottom chrome in that corner, and a pill lifted by
+ * less than the chrome would sit *behind* it — the chrome is composed after the filter, so it would
+ * win hit-testing and steal the pill's lower half, and the mask gesture would become unreachable,
+ * not just low. The chrome is not a constant though (M8/T3, S3): it is the 84 dp slider card while
+ * the reading chrome is up and the ~40 dp page-counter pill while it is hidden, so the reader
+ * *measures* the chrome it composes and passes the height here ([AntiSpoilerFilter] takes it as
+ * `bottomChromeHeightPx`). Lifting the pill by the measured footprint keeps one visual lane per
+ * control — "justo encima de la pill del contador de paginas" — and deriving the edge zone from the
+ * same number stops the two from drifting apart again.
  */
-private val PILL_PLACEMENT = AntiSpoilerGeometry.pillPlacement(
-    sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
-    pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
-)
 
 /**
  * The anti-spoiler filter as both readers mount it (M5/T3, PRD R23 "works over both EPUB and PDF
@@ -60,7 +59,8 @@ private val PILL_PLACEMENT = AntiSpoilerGeometry.pillPlacement(
  * Why persistence lives inside this composable and not in the screens: the readers differ in how
  * they render (Readium's WebView vs. `PdfRenderer` bitmaps) but not at all in how the mask behaves.
  * Keeping the write here means one implementation of the debounce/flush policy and two call sites
- * that only pass `bookId` and the stored height — no screen signature changes.
+ * that only pass `bookId`, the stored height and the measured chrome height — no other screen
+ * signature changes.
  *
  * T4 adds the other half of the filter's state here too: how the mask *paints* (opacity and gradient
  * softness), stored globally in [ReaderPreferences] and edited from [AntiSpoilerStyleSheet]. The two
@@ -72,6 +72,10 @@ private val PILL_PLACEMENT = AntiSpoilerGeometry.pillPlacement(
 fun AntiSpoilerFilter(
     bookId: String,
     storedHeightFraction: Float?,
+    // The height (px) of the bottom chrome the reader composes — the pill stacks directly on it
+    // (M8/T3, S3). `null` until the first layout measures it: the placement then falls back to the
+    // old lift and settles one frame later.
+    bottomChromeHeightPx: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val repository = rememberBookRepository()
@@ -134,6 +138,13 @@ fun AntiSpoilerFilter(
         onDispose { currentPersistHeight() }
     }
 
+    // M8/T3 (S3): the pill stacks on the bottom chrome that is actually on screen — the measured
+    // chrome height is the lift, and the edge zone follows it (see AntiSpoilerGeometry.pillPlacement).
+    val pillPlacement = AntiSpoilerGeometry.pillPlacement(
+        bottomChromeDp = bottomChromeHeightPx?.let { px -> (px / LocalDensity.current.density).roundToInt() },
+        pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -162,10 +173,10 @@ fun AntiSpoilerFilter(
             onTap = { styleSheetOpen = true },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                // Above the readers' bottom slider cards instead of underneath them; see
-                // [PILL_PLACEMENT].
-                .padding(bottom = PILL_PLACEMENT.liftDp.dp),
-            edgeZonePx = with(LocalDensity.current) { PILL_PLACEMENT.edgeZoneDp.dp.roundToPx() },
+                // Directly on the bottom chrome (slider card or page-counter pill) instead of at a
+                // fixed lift that covered the page's last lines; see [AntiSpoilerGeometry.pillPlacement].
+                .padding(bottom = pillPlacement.liftDp.dp),
+            edgeZonePx = with(LocalDensity.current) { pillPlacement.edgeZoneDp.dp.roundToPx() },
         )
     }
 

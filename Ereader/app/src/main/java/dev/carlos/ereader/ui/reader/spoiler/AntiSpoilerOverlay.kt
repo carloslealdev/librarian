@@ -108,9 +108,11 @@ fun AntiSpoilerOverlay(
  * cancels the tap detector instead of the two fighting inside one `awaitPointerEventScope`.
  *
  * Placement: the pill is 28 dp tall (the shared [AntiSpoilerGeometry.PILL_HEIGHT_DP]) and the owner
- * lifts it above the readers' 84 dp bottom slider card with
- * [AntiSpoilerGeometry.pillPlacement], which also derives the default [edgeZonePx] — a pill lifted
- * by less than the card would sit behind it and lose its lower half to the slider's gesture band.
+ * stacks it directly on the bottom chrome that is on screen — the readers' slider card or their
+ * page-counter pill — with [AntiSpoilerGeometry.pillPlacement], which also derives the default
+ * [edgeZonePx]. A pill lifted by less than the chrome would sit behind it and lose its lower half to
+ * the chrome's gesture band; one lifted by a fixed amount would float over the page's last lines
+ * (M8/T3, S3).
  *
  * Measurement: the pill's top is read with `positionInParent()`, not `positionInWindow()`. The
  * [viewportHeightPx] it is compared against is the height of the owner's reading box, which is the
@@ -211,6 +213,6 @@ private val HANDLE_SHAPE = RoundedCornerShape(percent = 50)
  * pill and make every drag fail [AntiSpoilerDrag.isEdgeStart].
  */
 private val EDGE_ZONE_DP = AntiSpoilerGeometry.pillPlacement(
-    sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+    bottomChromeDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
     pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
 ).edgeZoneDp.dp

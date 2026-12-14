@@ -442,9 +442,10 @@ class ThemeContrastTest {
      *
      * WHY the viewport is an input at all: the mask's height is a *fraction* of the viewport
      * ([dev.carlos.ereader.ui.reader.spoiler.AntiSpoilerConfig.heightFraction]) while the pill's lift is a
-     * fixed 84 dp ([AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP]) — so the smaller the screen, the closer
-     * the pill sits to the mask's soft top edge, and the brighter the surface behind it. 568 dp is a
-     * small 16:9 phone, 915 dp a large one.
+     * small constant — the height of the bottom chrome it stacks on, which M8/T3 made the *measured* chrome
+     * and so is at most 84 dp ([pillBands]) — so the smaller the screen, the closer the pill sits to the
+     * mask's soft top edge, and the brighter the surface behind it. 568 dp is a small 16:9 phone, 915 dp a
+     * large one.
      */
     private val pillViewportsDp = listOf(568, 640, 740, 850, 915)
 
@@ -463,19 +464,49 @@ class ThemeContrastTest {
         )
 
     /**
-     * Where the pill sits on the screen, in dp above the bottom edge: its real `84..112` band.
+     * One bottom chrome a reader can put on screen, and therefore one lift the pill can get (M8/T3, S3).
+     *
+     * WHY this is a list and not one number: the pill no longer sits at a fixed lift, it stacks on whatever
+     * bottom chrome is composed — the progress slider card, or the page-counter pill the readers fall back
+     * to when the chrome is hidden (`EpubChapterPositionPill` in the EPUB reader, `PageIndicator` in the PDF
+     * one, both measured through the same `onSizeChanged` and handed to [AntiSpoilerGeometry.pillPlacement]).
+     * Judging only the slider card's band would leave the counter pill's band — the *lower* one, where the
+     * mask's gradient is stronger and the page's last lines are what S3 asked not to cover — unmeasured.
+     */
+    private data class BottomChrome(val name: String, val heightDp: Int)
+
+    /**
+     * Every bottom chrome, tallest lift first. The pre-measurement fallback (`bottomChromeDp = null`, the
+     * first composition before layout) resolves to [AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP], so it is the
+     * slider card's band and needs no entry of its own.
+     *
+     * The slider card is read from production. The page-counter pill's footprint has no production constant
+     * to read — it is a `Text` whose height the layout decides — so it is transcribed from the two
+     * composables (see [COUNTER_PILL_FONT_SCALE_1_DP]) at both ends of the font-scale range the reader can
+     * be in: the shorter chrome puts the pill lowest, the taller one moves the whole band up.
+     */
+    private val bottomChromes = listOf(
+        BottomChrome("over the slider card", AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP),
+        BottomChrome("over the page-counter pill at fontScale 2", COUNTER_PILL_FONT_SCALE_2_DP),
+        BottomChrome("over the page-counter pill at fontScale 1", COUNTER_PILL_FONT_SCALE_1_DP),
+    )
+
+    /**
+     * Where the pill sits on the screen, in dp above the bottom edge, for one bottom chrome: its real band
+     * (`84..112` over the slider card, `40..68` over the counter pill at fontScale 1, `56..84` at 2).
      *
      * Read from the production geometry instead of hard-coded, so a change to the pill's lift or height
      * re-derives this probe rather than silently measuring a band the pill no longer occupies.
      */
-    private data class PillBand(val bottomDp: Float, val topDp: Float)
+    private data class PillBand(val chrome: String, val bottomDp: Float, val topDp: Float)
 
-    private fun pillBand(): PillBand {
+    private fun pillBands(): List<PillBand> = bottomChromes.map { chrome ->
         val placement = AntiSpoilerGeometry.pillPlacement(
-            sliderCardDp = AntiSpoilerGeometry.SLIDER_CARD_HEIGHT_DP,
+            bottomChromeDp = chrome.heightDp,
             pillHeightDp = AntiSpoilerGeometry.PILL_HEIGHT_DP,
         )
-        return PillBand(
+        PillBand(
+            chrome = chrome.name,
             bottomDp = placement.liftDp.toFloat(),
             topDp = (placement.liftDp + AntiSpoilerGeometry.PILL_HEIGHT_DP).toFloat(),
         )
@@ -487,9 +518,11 @@ class ThemeContrastTest {
      * This is the whole correction. The mask's alpha is not its configured opacity over the pill's band —
      * it is [AntiSpoilerGeometry.alphaAt] at the pill's position *inside the mask's own box*, and that box
      * is `heightFraction × viewport` tall. On a 568 dp screen the default mask is 142 dp tall and the pill
-     * sits 84..112 dp above the bottom edge, i.e. at 0.211..0.408 of the box: inside the fade, where the
-     * gradient has reached barely a third of its opacity. A pill a couple of dp above the mask's top edge
-     * (a mask dragged down to 0.10) is not over the mask at all.
+     * sits 84..112 dp above the bottom edge over the slider card, i.e. at 0.211..0.408 of the box: inside
+     * the fade, where the gradient has reached barely a third of its opacity. Over the page-counter pill the
+     * same pill sits lower still (40..68 dp at fontScale 1), so on the *same* mask it is deeper inside the
+     * gradient — and with the mask dragged down to a 0.10 height fraction its box ends *below* the pill's top
+     * edge. A pill a couple of dp above the mask's top edge is not over the mask at all.
      *
      * WHY a sample outside the box needs the box check and not just the alpha function: [alphaAt] clamps
      * its position fraction into `0..1`, and position 0 is the FULL opacity of a hard edge
@@ -531,8 +564,9 @@ class ThemeContrastTest {
      * to opacity 0, and 1.09–1.32:1 with the style sheet's opacity at 0.30 and softness at 1.0 — S12(3)'s
      * 3:1 bar for a UI component, missed on every realistic input while the old probe printed 3.22:1 PASS.
      *
-     * WHAT it walks: the three presets, the two slider extremes, four mask heights and five viewports, on
-     * all three page themes, at both ends of the pill's band (its top edge is the brighter backdrop).
+     * WHAT it walks: the three presets, the two slider extremes, four mask heights, five viewports and every
+     * bottom-chrome band the pill can occupy ([pillBands]), on all three page themes, at both ends of each
+     * band (a band's top edge is the brighter backdrop).
      *
      * HOW the pill clears it: a white body cannot — an opaque white pill measures 1.00:1 on a white page,
      * and the mask may be faded away entirely — so the pill carries a ring of its own
@@ -545,34 +579,45 @@ class ThemeContrastTest {
      */
     @Test
     fun `the light-preset pill background comes from the gradient at the pill's real position`() {
-        val band = pillBand()
+        val bands = pillBands()
+        // One band per chrome, or the walk below stops covering the chrome the pill follows down to.
+        assertTrue(
+            "the probe must walk one distinct band per bottom chrome (${bottomChromes.map { it.name }}), " +
+                "but it derived ${bands.map { it.chrome to it.bottomDp }}",
+            bands.size >= 2 && bands.map { it.bottomDp }.distinct().size == bands.size,
+        )
         val shortfalls = mutableListOf<String>()
 
         pageThemes.forEach { page ->
             pillStyles.forEach { (styleName, style) ->
                 pillHeightFractions.forEach { heightFraction ->
                     pillViewportsDp.forEach { viewportDp ->
-                        val samples = listOf("top" to band.topDp, "bottom" to band.bottomDp).map { (end, y) ->
-                            val backdrop = pillBackdrop(page, style, heightFraction, viewportDp, y)
-                            val body = over(AntiSpoilerPalette.handle, AntiSpoilerPalette.handleAlpha, backdrop)
-                            PillSample(
-                                end = end,
-                                body = contrastRatio(body, backdrop),
-                                ring = contrastRatio(AntiSpoilerPalette.handleBorder, backdrop),
+                        bands.forEach { band ->
+                            val samples = listOf("top" to band.topDp, "bottom" to band.bottomDp).map { (end, y) ->
+                                val backdrop = pillBackdrop(page, style, heightFraction, viewportDp, y)
+                                val body =
+                                    over(AntiSpoilerPalette.handle, AntiSpoilerPalette.handleAlpha, backdrop)
+                                PillSample(
+                                    end = end,
+                                    body = contrastRatio(body, backdrop),
+                                    ring = contrastRatio(AntiSpoilerPalette.handleBorder, backdrop),
+                                )
+                            }
+                            val worst = samples.minByOrNull { it.identifying } ?: error("no samples")
+                            println(
+                                "pill ${page.name} / $styleName / mask $heightFraction / ${viewportDp}dp / " +
+                                    "${band.chrome}: " +
+                                    samples.joinToString(" | ") {
+                                        "${it.end} body ${it.body.format()}:1, ring ${it.ring.format()}:1"
+                                    } +
+                                    " -> ${worst.identifying.format()}:1 (needs ${Role.UI_COMPONENT.minimum}:1)",
                             )
-                        }
-                        val worst = samples.minByOrNull { it.identifying } ?: error("no samples")
-                        println(
-                            "pill ${page.name} / $styleName / mask $heightFraction / ${viewportDp}dp: " +
-                                samples.joinToString(" | ") {
-                                    "${it.end} body ${it.body.format()}:1, ring ${it.ring.format()}:1"
-                                } +
-                                " -> ${worst.identifying.format()}:1 (needs ${Role.UI_COMPONENT.minimum}:1)",
-                        )
-                        if (worst.identifying < Role.UI_COMPONENT.minimum) {
-                            shortfalls += "pill ${page.name} / $styleName / mask $heightFraction / " +
-                                "${viewportDp}dp (${worst.end} edge): ${worst.identifying.format()}:1 < " +
-                                "${Role.UI_COMPONENT.minimum}:1 (${Role.UI_COMPONENT.name})"
+                            if (worst.identifying < Role.UI_COMPONENT.minimum) {
+                                shortfalls += "pill ${page.name} / $styleName / mask $heightFraction / " +
+                                    "${viewportDp}dp / ${band.chrome} (${worst.end} edge): " +
+                                    "${worst.identifying.format()}:1 < " +
+                                    "${Role.UI_COMPONENT.minimum}:1 (${Role.UI_COMPONENT.name})"
+                            }
                         }
                     }
                 }
@@ -832,5 +877,25 @@ class ThemeContrastTest {
 
         /** The slider cards' `surfaceVariant.copy(alpha = 0.92f)`. */
         const val SLIDER_CARD_ALPHA = 0.92f
+
+        /**
+         * Measured footprint (dp) of the readers' page-counter pill at fontScale 1 — the *chrome*, not the
+         * painted plate: `EpubChapterPositionPill` (`EpubReaderScreen.kt`) and `PageIndicator`
+         * (`PdfReaderScreen.kt`) are the same `Text`, whose node the reader measures with `onSizeChanged`.
+         *
+         * Transcribed from those composables because no production constant states it: `labelMedium`
+         * (12 sp on a 16 sp line box) inside `padding(horizontal = 12.dp, vertical = 4.dp)` — 4 + 16 + 4 =
+         * 24 dp — plus the `padding(bottom = 16.dp)` the pill is positioned with, which the measured node
+         * includes: 24 + 16 = 40 dp. That is the number the reader hands to
+         * [AntiSpoilerGeometry.pillPlacement] as `bottomChromeDp`, i.e. the pill's lift.
+         */
+        const val COUNTER_PILL_FONT_SCALE_1_DP = 40
+
+        /**
+         * The same pill at fontScale 2: the paddings and the inset do not scale, the `labelMedium` line box
+         * does (16 sp → 32 dp), so 4 + 32 + 4 + 16 = 56 dp. Larger text means taller chrome means a higher
+         * lift, so the pill's band moves up with it — the other end of the range this probe has to cover.
+         */
+        const val COUNTER_PILL_FONT_SCALE_2_DP = 56
     }
 }
