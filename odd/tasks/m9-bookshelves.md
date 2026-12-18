@@ -112,7 +112,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 
 ## Tasks
 
-- **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first). Commit: pending
+- **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first) + independent `gentle-ai-verify` (PASS 7/7). Commit: `b7b2f3a` ✅ done
 - **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, PRD). S7. Route: `gentle-ai-worker`. Commit: pending
 - **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: pending
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: pending
@@ -170,3 +170,25 @@ merge remain the user's decision.
   the commit is reported done, and the commit is the native review candidate on its own.
 - **L5** — Pending input for T5: the user's Stitch reference model (export HTML/PNG into
   `design/bookshelves/`). T1–T4 do not depend on it; T5 waits for it.
+- **L6** — T1 shape (writer + independent verify): `shelves(id INTEGER PK AUTOINCREMENT, name TEXT,
+  paletteKey TEXT, createdAtEpochDay INTEGER)`; `shelf_books(id INTEGER PK AUTOINCREMENT, shelfId INTEGER,
+  bookId TEXT, displayMode TEXT)` with FKs `shelfId→shelves ON DELETE CASCADE`,
+  `bookId→books ON DELETE CASCADE`, unique index `(shelfId, bookId)` plus a `bookId` index.
+  `MIGRATION_7_8` executes exactly the two tables and two indices Room exported in `8.json`.
+  Display-mode default is `floorMod(bookId.hashCode(), 2)` (stable, mixed look, S6); unknown stored
+  value or missing palette key falls back instead of crashing. `ShelfDao.observeBooksForShelf` uses
+  `INNER JOIN books`, so no phantom entries. Repository write queue separate from `BookRepository`'s.
+- **L7** — T1 verification evidence: `:app:testDebugUnitTest` BUILD SUCCESSFUL — **722 tests,
+  0 failures** (57 focused: ShelfRules 7, ShelfRepository 12, MigrationContract 33,
+  Migration78RealSqliteProbe 5). The verifier deleted `8.json` and regenerated it with
+  `:app:kspDebugKotlin`: byte-identical, so the export is Room's own; it also mutated the migration's
+  index SQL in a scratch copy and got `DRIFT_EXIT=1` (contract test is a real tripwire), and ran the
+  probe against real SQLite (native `org.sqlite` loaded). Advisories carried forward: no test runs
+  Room's own post-migration schema validation (needs a device; same gap as M3–M6), and shelf→Library
+  visibility parity is UI-side, owned by T5. Not verified: on-device migration run.
+- **L8** — User supplied the Stitch reference for the shelf view: `design/bookshelves/code.html`
+  (699 lines, Tailwind + Newsreader headline font + Material Symbols, title "Mi Estantería — Librería
+  Cozy", labelled `aria-label="Estantería de libros"`, a create-shelf modal, a book-detail sheet, and
+  five preset palettes: **Bosque, Cedro, Ciruela, Miel, Terracota**). T5 is unblocked; T4 takes the
+  five palette names as the preset list of S2. The file is the user's own artifact and is left
+  untracked for now.
