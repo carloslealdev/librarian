@@ -57,7 +57,15 @@
     <string name="shelves_add_books_hint">Stand another book from your library on this shelf.</string>
     <string name="shelves_picker_title">Add books to “%1$s”</string>
     <string name="shelves_picker_empty">Every book in your library is already on this shelf.</string>
-    <string name="shelves_picker_confirm">Add</string>
+    <!-- The picker's search bar (M9/T8, S9): filters the pickable books by title and author with the
+         Library search's own matching rule. The label names the field, the clear action is the way back
+         to the whole pickable list, and a query matching nothing says so instead of blaming the shelf. -->
+    <string name="shelves_picker_search_label">Search by title or author</string>
+    <string name="shelves_picker_search_clear">Clear search</string>
+    <string name="shelves_picker_no_matches">No books in your library match your search.</string>
+    <!-- The Add action's count is the picked set (not the visible rows), so hiding a ticked book with a
+         query never changes how many books the button promises to add. -->
+    <string name="shelves_picker_confirm_count">Add (%1$d)</string>
     <!-- The long-press label of a book on a shelf: it opens the book-detail sheet (tap opens the reader). -->
     <string name="shelves_book_options">Book options</string>
     <string name="shelves_book_mode_label">Show as</string>

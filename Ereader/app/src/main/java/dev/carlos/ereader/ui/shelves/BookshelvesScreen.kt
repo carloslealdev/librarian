@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -789,10 +790,18 @@ private fun PaletteOption(
 }
 
 /**
- * The book picker (M9/T5, S3): the library's books that are not already on the shelf, with a checkbox
- * each, and one confirm that adds the ticked ones. The sheet only reports taps; the candidate list comes
- * from `ShelvesUiState.pickerCandidates`, so a book already on the shelf can never be offered (and
- * therefore never linked twice — the repository's unique index would refuse it anyway).
+ * The book picker (M9/T5, S3, grown by M9/T8 with a search bar for S9): the library's books that are not
+ * already on the shelf, filtered by title and author, with a checkbox each and one confirm that adds the
+ * ticked ones. The sheet only reports taps; the candidate list comes from
+ * `ShelvesUiState.pickerCandidates`, so a book already on the shelf can never be offered (and therefore
+ * never linked twice — the repository's unique index would refuse it anyway).
+ *
+ * WHY the query is dialog-local session state and the ticks are not: this composable is composed only
+ * while `uiState.bookPicker` is up, so closing the dialog discards the query with the composition and the
+ * next open starts from the whole pickable list; the ticked set lives in `BookPickerDialog` (the
+ * ViewModel), so typing a query that hides a ticked book can never clear the selection. The visible rows
+ * and the Add count come from the pure rules ([filterPickerBooks], [pickerAddCount]) — never from the
+ * library list, and the count never from the visible rows.
  *
  * WHY the row is `toggleable` with a `Checkbox(onCheckedChange = null)`: TalkBack then reads one
  * checkbox row with the book's title and author, instead of two controls that do the same thing.
@@ -805,44 +814,72 @@ private fun BookPickerDialogContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val rows = filterPickerBooks(candidates, query)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.shelves_picker_title, picker.shelfName)) },
         text = {
-            if (candidates.isEmpty()) {
-                Text(stringResource(R.string.shelves_picker_empty))
-            } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(candidates, key = { book -> book.id }) { book ->
-                        val checked = book.id in picker.selectedBookIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .toggleable(
-                                    value = checked,
-                                    role = Role.Checkbox,
-                                    onValueChange = { onToggle(book.id) },
-                                )
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = book.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = book.author,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The field only shows while there is something to search: an empty pickable list has
+                // its own sentence and nothing a query could narrow.
+                if (candidates.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.shelves_picker_search_label)) },
+                        trailingIcon = {
+                            // A real button instead of holding backspace: clearing is the way back to
+                            // the whole pickable list.
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Clear,
+                                        contentDescription = stringResource(R.string.shelves_picker_search_clear),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+                when {
+                    candidates.isEmpty() -> Text(stringResource(R.string.shelves_picker_empty))
+                    rows.isEmpty() -> Text(stringResource(R.string.shelves_picker_no_matches))
+                    else -> LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(rows, key = { book -> book.id }) { book ->
+                            val checked = book.id in picker.selectedBookIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .toggleable(
+                                        value = checked,
+                                        role = Role.Checkbox,
+                                        onValueChange = { onToggle(book.id) },
+                                    )
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = book.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = book.author,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -854,7 +891,12 @@ private fun BookPickerDialogContent(
                 onClick = onConfirm,
                 enabled = picker.selectedBookIds.isNotEmpty(),
             ) {
-                Text(stringResource(R.string.shelves_picker_confirm))
+                Text(
+                    stringResource(
+                        R.string.shelves_picker_confirm_count,
+                        pickerAddCount(candidates, picker.selectedBookIds),
+                    ),
+                )
             }
         },
         dismissButton = {

@@ -6,6 +6,7 @@ import dev.carlos.ereader.model.ShelfBook
 import dev.carlos.ereader.model.ShelfDisplayMode
 import dev.carlos.ereader.model.ShelfNameRules
 import dev.carlos.ereader.model.ShelfPalette
+import dev.carlos.ereader.ui.library.matchesSearchQuery
 
 /**
  * Pure state rules for the Bookshelves section (M9/T4, S1/S2).
@@ -149,6 +150,36 @@ fun pickableBooks(libraryBooks: List<Book>, shelfBooks: List<ShelfBook>): List<B
     val onShelf = shelfBooks.map { it.book.id }.toSet()
     return libraryBooks.filter { it.id !in onShelf }.distinctBy { it.id }
 }
+
+/**
+ * The rows the add-books picker lists for [query] (M9/T8, S9): the pickable [candidates] filtered by
+ * title and author with the Library search's own rule.
+ *
+ * WHY the Library's [matchesSearchQuery] and not a second matcher here: S9 asks for "the same matching
+ * semantics the Library search already uses (`LibrarySearch.kt`)" — trimmed query, case-insensitive
+ * substring on title or author, no diacritic folding, blank query = no filter. Calling the one rule is
+ * what makes the two searches impossible to drift apart; `ShelfPickerSearchContractTest` pins the reuse.
+ *
+ * WHY it filters the candidates and never the library: `pickableBooks` has already removed the books
+ * standing on this shelf, so a query can only narrow what is addable — it can never surface a book that
+ * is already on the shelf. A blank query returns [candidates] unchanged, which is exactly the T5 picker.
+ */
+fun filterPickerBooks(candidates: List<Book>, query: String): List<Book> =
+    candidates.filter { book ->
+        matchesSearchQuery(title = book.title, author = book.author, query = query)
+    }
+
+/**
+ * The number the picker's Add action shows (M9/T8, S9): how many books the confirm will actually add —
+ * the ticked set intersected with the still-pickable candidates, through the same [pickedBooksForAdd]
+ * `confirmBookPicker` uses.
+ *
+ * WHY not the visible rows: the user may tick a book, then type a query that hides it, and still expect
+ * it to be added. The count follows the picked set, so typing never changes how many books the button
+ * promises; a stale id (already added or removed meanwhile) is not counted, matching what confirm does.
+ */
+fun pickerAddCount(candidates: List<Book>, selectedBookIds: Set<String>): Int =
+    pickedBooksForAdd(candidates, selectedBookIds).size
 
 /** One checkbox tap in the picker: selects a book or clears it again. */
 fun toggleBookPick(selectedBookIds: Set<String>, bookId: String): Set<String> =
