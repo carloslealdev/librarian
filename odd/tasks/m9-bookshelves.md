@@ -148,8 +148,8 @@ carpeta"
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: `19437b6` ✅ done
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: `b64cf8d` ✅ done
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: `59762dc` ✅ done
-- **T7** Palette presets to 15+ and the header strip limited to 5 + a "+" submenu with every palette. S2. Route: `gentle-ai-worker`. Commit: pending
-- **T8** Search bar in the add-books picker (Library search semantics, selection survives filtering). S9. Route: `gentle-ai-worker`. Commit: pending
+- **T7** Palette presets to 15+ and the header strip limited to 5 + a "+" submenu with every palette. S2. Route: `gentle-ai-worker`. Commit: `4d25e0b` ✅ done
+- **T8** Search bar in the add-books picker (Library search semantics, selection survives filtering). S9. Route: `gentle-ai-worker`. Commit: `513eef9` ✅ done
 - **T9** Rebuild + reinstall on the Pixel_7 AVD, refresh the smoke checklist, device re-check of T7/T8. S2, S9. Route: inline. Commit: pending
 
 **Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
@@ -347,3 +347,24 @@ merge remain the user's decision.
   T7 (palettes + strip) and T8 (picker search), both reopening the committed T4/T5 surface; T9 is the
   device re-check. New stored keys must avoid the retired T1 keys `oak/walnut/slate/rose` because
   `ShelfRulesTest` pins them as unknown-key fallback cases.
+- **L21** — T7 shape (writer): `ShelfPalette` now has 15 entries — the T4 five untouched
+  (terracotta/sage/amber/plum/cedar) plus ocean, indigo, moss, rosewood, sand, ember, teal, lavender,
+  graphite, ochre (no retired key reused). `ShelfPaletteColors` carries light/dark sets for all of
+  them (contrast measured: container text ≥ 4.5, accent/board ≥ 3.0 in both themes) and labels in
+  `strings.xml`. The header strip is driven by the pure `stripPalettes(active, all, limit = 5)` rule:
+  the first five presets in order, except that an active palette past the head takes the fifth slot, so
+  the current choice is never hidden; the `+` control opens a `DropdownMenu` listing all 15 and calls
+  the same `onPaletteSelected` the strip dots call. The create dialog was deliberately left scrolling
+  (S2 addendum). Evidence: RED on the pin updates and on the missing rule; focused 136 tests green; full
+  suite `--no-configuration-cache` → **804 tests, 0 failures**; `:app:assembleDebug` green.
+- **L22** — T8 shape (writer): the picker's search reuses the Library's own `matchesSearchQuery`
+  (`ui/library/LibrarySearch.kt`, reachable inside the module — `ui/library/**` untoched), so matching is
+  the same trimmed, case-insensitive substring over title/author with a blank query meaning no filter.
+  New pure rules `filterPickerBooks` and `pickerAddCount` in `ShelvesState.kt`; the query is
+  dialog-local `rememberSaveable` state, discarded when the dialog closes; the ticked set stays in the
+  ViewModel (`BookPickerDialog.selectedBookIds`), so a book picked before typing is still added; the Add
+  label is `Add (%1$d)` fed by the picked set, never by the visible rows; a query with no matches shows
+  its own copy. Evidence: RED as unresolved references; focused 81 tests green; full suite
+  `--no-configuration-cache` → **820 tests, 0 failures**; `:app:assembleDebug` green. Not verified: the
+  dialog height with field + 360dp list, IME behaviour at fontScale 2.0 and TalkBack are T9's device
+  pass; the Add label reads `Add (0)` while nothing is ticked (disabled), intentional.
