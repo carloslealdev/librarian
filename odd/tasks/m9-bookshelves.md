@@ -116,7 +116,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 - **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, `PRD`, README). S7. Route: `gentle-ai-worker` + independent `gentle-ai-verify` (PASS 7/7). Commit: `ba00730` ✅ done
 - **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: `e5f2fbb` ✅ done
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: `19437b6` ✅ done
-- **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: pending
+- **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: `b64cf8d` ✅ done
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: pending
 
 **Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
@@ -241,3 +241,29 @@ merge remain the user's decision.
   new rules/enum entry. Not verified: rendered layout/contrast on a device (360dp dialog width, fontScale
   2.0, dark dynamic colour, TalkBack) and `ShelvesViewModel` itself beyond rules + source contract
   (no `kotlinx-coroutines-test` dependency). Left for T5: bookcase rows, add/remove books, mode toggle.
+- **L14** — T5 shape (writer `gentle-ai-worker`): `ShelfBookcase.kt` = one `LazyColumn` of boards inside
+  the palette-painted alcove; `ShelfBookcaseLayout.kt` = pure geometry (metrics, 38dp spines 96–136dp in
+  five id-derived tiers, six leather tones, greedy `packShelfRows` that never drops a book); `SpineBook`
+  writes the title bottom-to-top with an axis-swapping layout (so a long title grows the spine instead of
+  clipping), `CoverBook` keeps the Library's 2:3 box + `ContentScale.Fit`. `ShelvesState.kt` gained the
+  pure book rules (`shelfBooksFor`, `pickableBooks`, `toggleBookPick`, `pickedBooksForAdd`,
+  `flippedDisplayMode`); `ShelvesViewModel` collects `observeShelfBooks` per active shelf with
+  `collectLatest` and tags the load with the shelf id; `BookshelvesScreen` gained the picker dialog, the
+  book-detail sheet (spine/cover toggle), the remove confirmation and `onBookClick`; `EreaderNavHost`
+  wires that callback to `navController.navigate(Routes.reader(book.id))` — the same expression the
+  Library uses, so S4 parity is one call site per top-level destination and one reader destination.
+  Carried over from `design/bookshelves/code.html`: alcove plate, swatch strip, switcher pill, board+lip,
+  spine bands, detail sheet, add-another footer. Dropped: fixed 4-books-per-row slicing (real widths),
+  constant wood ledge (board comes from the palette), genre/pages/favourite heart (no such data),
+  random quick-add (replaced by the real library picker), Spanish copy and Tailwind fonts.
+  Two tripwires were narrowed honestly: `BottomNavContractTest` pinned exactly one reader expression
+  (now 2 — one per top-level destination, still one `fun reader(` and one `Routes.READER`) and
+  `BookshelvesContractTest`'s "placeholder until T5" assertion became "the empty shelf offers adding
+  books". `AccessibilityContractTest` allowlist grew on purpose (BookshelvesScreen 6→8 labelled-button
+  glyphs, new `ui/shelves/ShelfBookcase.kt` to 1 for the cover whose title strip names it).
+- **L15** — T5 evidence: focused 71 tests green; full suite `--no-configuration-cache` → **796 tests,
+  0 failures**; `:app:assembleDebug` BUILD SUCCESSFUL. RED observed first as unresolved references to
+  the new geometry/tone symbols. `ui/library/**` untouched. Not verified: anything rendered — spine text
+  rotation/centering, board proportions, dark dynamic-colour contrast, fontScale 2.0, TalkBack, scroll
+  performance — and `ShelvesViewModel`'s coroutine wiring (source contract only; no
+  `kotlinx-coroutines-test` dependency).
