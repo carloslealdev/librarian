@@ -39,6 +39,22 @@ entre varias que esten pre disponibles al momento de la creacion)"
   `LocalAppDarkTheme`).
 - A blank (whitespace-only) name is rejected; duplicate names are allowed (no unique constraint).
   Recorded in Log L2.
+**S2 addendum (2026-12-18)** — User, verbatim: "mas paletas de colores disponibles, actualmente hay 5
+y me gustaria que fueran al menos 15" and "en el strip del encabezado de la estanteria podemos dejar
+solo 5 paletas mostrandose y un signo de + a la derecha que desplique un submenu con el total de todos
+los colores disponibles"
+
+- **At least 15 preset palettes** (5 today), each with its light and dark colours, a legible label and
+  the spine tones it needs; every one of them selectable at creation.
+- The create dialog's palette row may scroll horizontally: user, verbatim, "el el modal new shelf ees
+  cierto que se desbordan pero actualmente se puede deslizar hacia al costado y se ven todos los
+  colores disponibles asi que no hay problema con ese comportamiento" — the L18 finding is accepted
+  behaviour, not a defect.
+- The **shelf header strip shows at most 5 palettes plus a "+" control on its right**, and the "+"
+  opens a submenu listing **all** available palettes; choosing one in the submenu changes the active
+  shelf's palette exactly as a strip tap does.
+- New stored keys must **not** reuse the retired T1 keys `oak`, `walnut`, `slate`, `rose`: they
+  are pinned as unknown-key fallback cases in `ShelfRulesTest`. `sage` is live (Forest).
 
 **S3** — Membership: many shelves per book, and removals are never destructive.
 
@@ -110,6 +126,20 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
   SQL for `MIGRATION_7_8`.
 - Books, bookmarks and annotations from M0–M8 survive the migration untouched.
 
+**S9** — The add-books picker has a search bar.
+
+User, verbatim: "en el modal que se despliega para agregar libros a la estanteria, el usuario deberia
+contar con una barra de busqueda para facilitar la experiencia en caso de que haya muchos libros en la
+carpeta"
+
+- The "Add books to <shelf>" dialog gets a search field that filters the pickable books by title and
+  author with the same matching semantics the Library search already uses (`LibrarySearch.kt`), so a
+  large library is workable.
+- Clearing/closing the search restores the full pickable list; the search never changes what
+  "already on this shelf" means, and a book already on the shelf never appears because of a query.
+- Selection state survives filtering: a book picked before typing stays picked (and is still added),
+  and the Add action's count reflects the picked set, not the visible rows.
+
 ## Tasks
 
 - **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first) + independent `gentle-ai-verify` (PASS 7/7). Commit: `b7b2f3a` ✅ done
@@ -118,6 +148,9 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: `19437b6` ✅ done
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: `b64cf8d` ✅ done
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: `59762dc` ✅ done
+- **T7** Palette presets to 15+ and the header strip limited to 5 + a "+" submenu with every palette. S2. Route: `gentle-ai-worker`. Commit: pending
+- **T8** Search bar in the add-books picker (Library search semantics, selection survives filtering). S9. Route: `gentle-ai-worker`. Commit: pending
+- **T9** Rebuild + reinstall on the Pixel_7 AVD, refresh the smoke checklist, device re-check of T7/T8. S2, S9. Route: inline. Commit: pending
 
 **Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
 tests and docs; the high-risk unit (T1, on-device DB migration) is reviewed alone. Push, PR and
@@ -298,3 +331,19 @@ merge remain the user's decision.
   strip fits all five). Fix pending; checklist: `odd/tasks/m9-smoke.md` (A1–F3, open items marked).
   Not verified by this pass: dark theme, fontScale 2.0, landscape, TalkBack, a PDF on a shelf, backup
   v2 export/restore, and the migration's preservation of reading data.
+- **L19** — User, verbatim, after the manual smoke pass: "Todo funcionando aparentemente bien\n\nsin
+  embargo hay algo que me gustaria agregar, mas paletas de colores disponibles, actualmente hay 5 y me
+  gustaria que fueran al menos 15, el el modal new shelf ees cierto que se desbordan pero actualmente
+  se puede deslizar hacia al costado y se ven todos los colores disponibles asi que no hay problema con
+  ese comportamiento, sin embargo en el strip del encabezado de la estanteria podemos dejar solo 5
+  paletas mostrandose y un signo de + a la derecha que desplique un submenu con el total de todos los
+  colores disponibles\n\nademas de eso en el modal que se despliega para agregar libros a la
+  estanteria, el usuario deberia contar con una barra de busqueda para facilitar la experiencia en caso
+  de que haya muchos libros en la carpeta"
+- **L20** — Interpretation recorded from L19: (a) the manual smoke is judged good by the user — the L18
+  "clipping" finding is NOT a defect (the row scrolls and every colour is reachable) and is dropped;
+  (b) the preset list grows to at least 15 palettes and the header strip gets the 5 + "+" submenu
+  behaviour (S2 addendum); (c) a new spec S9 gives the add-books picker a search bar. Two new tasks:
+  T7 (palettes + strip) and T8 (picker search), both reopening the committed T4/T5 surface; T9 is the
+  device re-check. New stored keys must avoid the retired T1 keys `oak/walnut/slate/rose` because
+  `ShelfRulesTest` pins them as unknown-key fallback cases.
