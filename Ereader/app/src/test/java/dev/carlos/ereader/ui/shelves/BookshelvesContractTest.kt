@@ -202,7 +202,7 @@ class BookshelvesContractTest {
     }
 
     @Test
-    fun `the empty states show until T5 draws the bookcase`() {
+    fun `the empty states keep their copy and the empty shelf offers adding books`() {
         val screen = source("ui/shelves/BookshelvesScreen.kt")
 
         assertTrue("no shelves at all keeps the existing empty copy", screen.contains("R.string.bookshelves_empty"))
@@ -210,9 +210,11 @@ class BookshelvesContractTest {
             "a shelf with no books shows its own empty sentence",
             screen.contains("R.string.shelves_shelf_empty"),
         )
-        assertFalse(
-            "T4 does not add books to a shelf (that is T5)",
-            screen.contains("addBookToShelf"),
+        // M9/T5 replaced the T4 placeholder plate with the bookcase: the empty shelf now offers the
+        // action S5 asks for, and the bookcase itself is wired by `ShelfBookcaseContractTest`.
+        assertTrue(
+            "the empty shelf offers adding books (S5)",
+            screen.contains("R.string.shelves_add_books"),
         )
     }
 }

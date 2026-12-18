@@ -1,6 +1,9 @@
 package dev.carlos.ereader.ui.shelves
 
+import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.Shelf
+import dev.carlos.ereader.model.ShelfBook
+import dev.carlos.ereader.model.ShelfDisplayMode
 import dev.carlos.ereader.model.ShelfNameRules
 import dev.carlos.ereader.model.ShelfPalette
 
@@ -82,3 +85,58 @@ data class RenameShelfDialog(
     val shelfId: Long,
     val name: ShelfNameField,
 )
+
+// ---------------------------------------------------------------- books on a shelf (M9/T5, S3/S5/S6)
+
+/** One load of a shelf's books, tagged with the shelf id it was read for (M9/T5, S3). */
+data class ShelfBooksLoad(val shelfId: Long, val books: List<ShelfBook>)
+
+/**
+ * The books the active shelf may paint (M9/T5, S3): only the load that belongs to that same shelf.
+ *
+ * WHY the id is checked and not trusted: `observeShelfBooks` is a Flow per shelf, so switching shelves
+ * starts a second stream while the first one's last emission is still in state. Painting that emission
+ * under the new shelf's name would show one shelf's books on another shelf's board for a frame.
+ */
+fun shelfBooksFor(activeShelfId: Long?, loaded: ShelfBooksLoad?): List<ShelfBook> =
+    if (loaded != null && loaded.shelfId == activeShelfId) loaded.books else emptyList()
+
+/** Resolves one link inside the active shelf's books, so a sheet always reads the link's live mode. */
+fun shelfBookById(books: List<ShelfBook>, bookId: String): ShelfBook? =
+    books.firstOrNull { it.book.id == bookId }
+
+/**
+ * The library books the picker may still add to this shelf (M9/T5, S3): the library's own order and
+ * visibility, minus the books already linked to the shelf and any duplicate library row.
+ *
+ * WHY the library's visibility and not a `supported` filter: S3 says a shelf lists the same books Library
+ * considers visible, and the Library lists an unsupported file with a warning instead of hiding it.
+ */
+fun pickableBooks(libraryBooks: List<Book>, shelfBooks: List<ShelfBook>): List<Book> {
+    val onShelf = shelfBooks.map { it.book.id }.toSet()
+    return libraryBooks.filter { it.id !in onShelf }.distinctBy { it.id }
+}
+
+/** One checkbox tap in the picker: selects a book or clears it again. */
+fun toggleBookPick(selectedBookIds: Set<String>, bookId: String): Set<String> =
+    if (bookId in selectedBookIds) selectedBookIds - bookId else selectedBookIds + bookId
+
+/**
+ * What the picker's confirm adds (M9/T5, S3): the selected books that are still candidates, in the
+ * picker's own order. A selection left over from a book that was added or removed meanwhile is dropped
+ * instead of re-added, so the confirm can never duplicate a link.
+ */
+fun pickedBooksForAdd(candidates: List<Book>, selectedBookIds: Set<String>): List<Book> =
+    candidates.filter { it.id in selectedBookIds }
+
+/**
+ * The other half of the spine/cover choice (M9/T5, S6): the toggle flips the link's stored mode.
+ *
+ * WHY here and not `if (mode == SPINE) COVER else SPINE` in the sheet: the sheet only reports "the user
+ * picked the other mode", and this one rule is what a JVM test pins — including that the same book on
+ * another shelf is untouched, because only the link's own `(shelfId, bookId)` row is written.
+ */
+fun flippedDisplayMode(mode: ShelfDisplayMode): ShelfDisplayMode = when (mode) {
+    ShelfDisplayMode.SPINE -> ShelfDisplayMode.COVER
+    ShelfDisplayMode.COVER -> ShelfDisplayMode.SPINE
+}

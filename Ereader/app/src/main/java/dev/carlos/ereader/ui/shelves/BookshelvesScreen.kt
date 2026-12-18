@@ -9,31 +9,41 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -50,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -57,7 +68,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.carlos.ereader.R
+import dev.carlos.ereader.model.Book
 import dev.carlos.ereader.model.Shelf
+import dev.carlos.ereader.model.ShelfBook
+import dev.carlos.ereader.model.ShelfDisplayMode
 import dev.carlos.ereader.model.ShelfPalette
 import dev.carlos.ereader.ui.theme.LocalAppDarkTheme
 
@@ -66,9 +80,9 @@ import dev.carlos.ereader.ui.theme.LocalAppDarkTheme
  * creating one with a name and a preset palette, renaming it, repainting it and deleting it behind a
  * confirmation.
  *
- * WHAT this is *not*: the bookcase itself. S5's boards, spines and covers, adding/removing books and the
- * per-book mode toggle belong to T5 — this screen paints the active shelf in its palette with an empty
- * state until then, so the section is complete for S1/S2 without pretending a shelf has books.
+ * WHAT this is *not*: the bookcase itself — S5's boards, spines and covers live in `ShelfBookcase.kt` and
+ * the picking/removing/flipping surfaces below; this screen hosts them, keeps one state snapshot and
+ * opens the reader through the `onBookClick` the graph hands it (S4: the same entry point Library uses).
  *
  * WHY a stateless renderer: the shelves and every dialog live in one [ShelvesUiState] held by
  * `ShelvesViewModel` (created by the graph in `EreaderNavHost`). This file keeps no copy of the list —
@@ -100,6 +114,17 @@ fun BookshelvesScreen(
     onRequestDelete: (Shelf) -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
+    onBookClick: (Book) -> Unit,
+    onOpenBookDetail: (ShelfBook) -> Unit,
+    onDismissBookDetail: () -> Unit,
+    onToggleDisplayMode: (ShelfBook) -> Unit,
+    onRequestRemoveBook: (ShelfBook) -> Unit,
+    onDismissRemoveBook: () -> Unit,
+    onConfirmRemoveBook: () -> Unit,
+    onOpenBookPicker: () -> Unit,
+    onDismissBookPicker: () -> Unit,
+    onToggleBookPick: (String) -> Unit,
+    onConfirmBookPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val darkTheme = LocalAppDarkTheme.current
@@ -162,7 +187,20 @@ fun BookshelvesScreen(
                         )
                     }
                 }
-                ShelfPanel(active = active, darkTheme = darkTheme, modifier = Modifier.weight(1f))
+                ShelfPanel(
+                    shelf = active,
+                    books = uiState.shelfBooks,
+                    darkTheme = darkTheme,
+                    onAddBooks = onOpenBookPicker,
+                    onBookClick = onBookClick,
+                    onBookLongClick = onOpenBookDetail,
+                    modifier = Modifier.weight(1f),
+                )
+                // The reference's footer action: a shelf with books can take another one without
+                // hunting for a menu. An empty shelf offers the same action inside its empty state.
+                if (uiState.shelfBooks.isNotEmpty()) {
+                    AddBooksFooter(onAddBooks = onOpenBookPicker)
+                }
             }
         }
     }
@@ -191,6 +229,34 @@ fun BookshelvesScreen(
             shelf = target,
             onConfirm = onConfirmDelete,
             onDismiss = onDismissDelete,
+        )
+    }
+    // M9/T5 (S3): the picker, the book-detail sheet and the removal confirmation are composed only while
+    // their state is up, so nothing sits over the shelf (or intercepts a tap) once they close.
+    uiState.bookPicker?.let { picker ->
+        BookPickerDialogContent(
+            picker = picker,
+            candidates = uiState.pickerCandidates,
+            onToggle = onToggleBookPick,
+            onConfirm = onConfirmBookPicker,
+            onDismiss = onDismissBookPicker,
+        )
+    }
+    uiState.detailBook?.let { shelfBook ->
+        ShelfBookDetailSheet(
+            shelfBook = shelfBook,
+            shelfName = uiState.activeShelf?.name.orEmpty(),
+            onToggleDisplayMode = { onToggleDisplayMode(shelfBook) },
+            onRemove = { onRequestRemoveBook(shelfBook) },
+            onRead = { onBookClick(shelfBook.book) },
+            onDismiss = onDismissBookDetail,
+        )
+    }
+    uiState.removeBookTarget?.let { target ->
+        RemoveBookDialogContent(
+            target = target,
+            onConfirm = onConfirmRemoveBook,
+            onDismiss = onDismissRemoveBook,
         )
     }
 }
@@ -373,47 +439,126 @@ private fun PaletteBadge(palette: ShelfPalette, darkTheme: Boolean) {
 }
 
 /**
- * The plate under the switcher: the active shelf in its own palette, with the empty state until T5 draws
- * the bookcase. The heading and the sentence are painted in the palette's `onContainer` ink, which is
- * the pair `ShelfPaletteColorsTest` measures in both app themes.
+ * The alcove plate under the switcher (S5): the active shelf in its own palette, holding either the
+ * bookcase (books standing on boards) or, when the shelf is empty, the message plus the action to add
+ * books (S3/S5). The plate and the empty copy are painted in the palette's `container`/`onContainer`
+ * pair, which is what `ShelfPaletteColorsTest` measures in both app themes.
  */
 @Composable
-private fun ShelfPanel(active: Shelf, darkTheme: Boolean, modifier: Modifier = Modifier) {
-    val colors = ShelfPaletteColors.of(active.palette, darkTheme)
+private fun ShelfPanel(
+    shelf: Shelf,
+    books: List<ShelfBook>,
+    darkTheme: Boolean,
+    onAddBooks: () -> Unit,
+    onBookClick: (Book) -> Unit,
+    onBookLongClick: (ShelfBook) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = ShelfPaletteColors.of(shelf.palette, darkTheme)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.container,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        if (books.isEmpty()) {
+            ShelfEmptyState(shelf = shelf, colors = colors, onAddBooks = onAddBooks)
+        } else {
+            ShelfBookcase(
+                shelfBooks = books,
+                colors = colors,
+                onBookClick = onBookClick,
+                onBookLongClick = onBookLongClick,
+            )
+        }
+    }
+}
+
+/**
+ * The empty shelf (S5): the message plus the action the spec names — adding books to it. The heading and
+ * the sentence keep the palette's `onContainer` ink, so the plate reads in both themes.
+ */
+@Composable
+private fun ShelfEmptyState(
+    shelf: Shelf,
+    colors: ShelfColors,
+    onAddBooks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // Decorative: the shelf's name and the empty sentence below say everything it illustrates.
+        Icon(
+            imageVector = Icons.Filled.AutoStories,
+            contentDescription = null,
+            tint = colors.onContainer,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = shelf.name,
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.onContainer,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.shelves_shelf_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onContainer,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onAddBooks) {
+            // Decorative: the button's own label names the action.
+            Icon(imageVector = Icons.Filled.BookmarkAdd, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.shelves_add_books))
+        }
+    }
+}
+
+/**
+ * The reference's footer card under the alcove: an always-visible way to add another book to the active
+ * shelf without reopening a menu ("¿Otro favorito en este género?" + Añadir, in English and without the
+ * random-book suggestion the reference made up).
+ */
+@Composable
+private fun AddBooksFooter(onAddBooks: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Decorative: the shelf's name and the empty sentence below say everything it illustrates.
-            Icon(
-                imageVector = Icons.Filled.AutoStories,
-                contentDescription = null,
-                tint = colors.onContainer,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = active.name,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.onContainer,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.shelves_shelf_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onContainer,
-                textAlign = TextAlign.Center,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.shelves_add_books_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.shelves_add_books_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(onClick = onAddBooks) {
+                // Decorative: the button's own label names the action.
+                Icon(imageVector = Icons.Filled.BookmarkAdd, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.shelves_add_books))
+            }
         }
     }
 }
@@ -596,3 +741,210 @@ private fun PaletteOption(
         }
     }
 }
+
+/**
+ * The book picker (M9/T5, S3): the library's books that are not already on the shelf, with a checkbox
+ * each, and one confirm that adds the ticked ones. The sheet only reports taps; the candidate list comes
+ * from `ShelvesUiState.pickerCandidates`, so a book already on the shelf can never be offered (and
+ * therefore never linked twice — the repository's unique index would refuse it anyway).
+ *
+ * WHY the row is `toggleable` with a `Checkbox(onCheckedChange = null)`: TalkBack then reads one
+ * checkbox row with the book's title and author, instead of two controls that do the same thing.
+ */
+@Composable
+private fun BookPickerDialogContent(
+    picker: BookPickerDialog,
+    candidates: List<Book>,
+    onToggle: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.shelves_picker_title, picker.shelfName)) },
+        text = {
+            if (candidates.isEmpty()) {
+                Text(stringResource(R.string.shelves_picker_empty))
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(candidates, key = { book -> book.id }) { book ->
+                        val checked = book.id in picker.selectedBookIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = checked,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggle(book.id) },
+                                )
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = book.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = book.author,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = picker.selectedBookIds.isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.shelves_picker_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.shelves_cancel))
+            }
+        },
+    )
+}
+
+/**
+ * The book-detail sheet (M9/T5, S6): the reference's book-detail modal, carrying the two actions a book
+ * on a shelf needs — flip it between spine and cover, and take it off the shelf.
+ *
+ * WHAT the reference shows that this drops: the genre label (the shelf name stands in its place), the
+ * page count (this app has no page counts) and the favourite heart (no favourites model). The Read action
+ * is added so the sheet offers the same reader entry point a tap on the book does (S4).
+ *
+ * WHY the sheet never keeps its own copy of the mode: [shelfBook] comes from the shelf's live links, so
+ * the selected chip is whatever the link currently stores. Tapping the other chip reports the flip; the
+ * stream's next emission moves the chip. The same book on another shelf is another link, untouched.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShelfBookDetailSheet(
+    shelfBook: ShelfBook,
+    shelfName: String,
+    onToggleDisplayMode: () -> Unit,
+    onRemove: () -> Unit,
+    onRead: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ShelfCover(
+                    book = shelfBook.book,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .aspectRatio(2f / 3f),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = shelfName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = shelfBook.book.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = shelfBook.book.author,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.shelves_book_mode_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = shelfBook.displayMode == ShelfDisplayMode.SPINE,
+                    onClick = { if (shelfBook.displayMode != ShelfDisplayMode.SPINE) onToggleDisplayMode() },
+                    label = { Text(stringResource(R.string.shelves_mode_spine)) },
+                )
+                FilterChip(
+                    selected = shelfBook.displayMode == ShelfDisplayMode.COVER,
+                    onClick = { if (shelfBook.displayMode != ShelfDisplayMode.COVER) onToggleDisplayMode() },
+                    label = { Text(stringResource(R.string.shelves_mode_cover)) },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = onRead) {
+                    Text(stringResource(R.string.shelves_book_read))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRemove) {
+                    Text(
+                        text = stringResource(R.string.shelves_book_remove),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The removal confirmation (S3): names the book and the shelf and says the book stays in the library with
+ * its progress, bookmarks and notes. Only the shelf link goes — the same promise the shelf delete makes,
+ * because both are non-destructive by decision.
+ */
+@Composable
+private fun RemoveBookDialogContent(
+    target: RemoveBookRequest,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.shelves_book_remove_title)) },
+        text = { Text(stringResource(R.string.shelves_book_remove_message, target.title, target.shelfName)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.shelves_book_remove_confirm),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.shelves_cancel))
+            }
+        },
+    )
+}
+

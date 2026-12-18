@@ -35,6 +35,25 @@
     <string name="shelf_palette_amber">Honey</string>
     <string name="shelf_palette_plum">Plum</string>
     <string name="shelf_palette_cedar">Cedar</string>
+    <!-- The shelf view (M9/T5, S3/S5/S6): the bookcase's own copy. Adding books comes from the library
+         (the picker), a book flips between spine and cover per shelf, and taking a book off a shelf only
+         drops the link — the copy says the book stays in the library, because nothing is deleted (S3). -->
+    <string name="shelves_add_books">Add books</string>
+    <string name="shelves_add_books_title">More books?</string>
+    <string name="shelves_add_books_hint">Stand another book from your library on this shelf.</string>
+    <string name="shelves_picker_title">Add books to “%1$s”</string>
+    <string name="shelves_picker_empty">Every book in your library is already on this shelf.</string>
+    <string name="shelves_picker_confirm">Add</string>
+    <!-- The long-press label of a book on a shelf: it opens the book-detail sheet (tap opens the reader). -->
+    <string name="shelves_book_options">Book options</string>
+    <string name="shelves_book_mode_label">Show as</string>
+    <string name="shelves_mode_spine">Spine</string>
+    <string name="shelves_mode_cover">Cover</string>
+    <string name="shelves_book_read">Read</string>
+    <string name="shelves_book_remove">Remove</string>
+    <string name="shelves_book_remove_title">Remove book</string>
+    <string name="shelves_book_remove_message">“%1$s” will be removed from “%2$s”. The book stays in your library with its progress, bookmarks and notes.</string>
+    <string name="shelves_book_remove_confirm">Remove</string>
     <string name="switch_to_list">Switch to list layout</string>
     <string name="switch_to_grid">Switch to grid layout</string>
     <!-- The library bar's gear (M6/T12, S19): it replaced the T11 ⋮ menu, whose only entry was the backup

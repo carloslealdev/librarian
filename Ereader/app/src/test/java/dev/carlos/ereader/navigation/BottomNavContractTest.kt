@@ -53,11 +53,18 @@ class BottomNavContractTest {
         ).forEach { wiring ->
             assertTrue("the library destination lost: $wiring", navHost.contains(wiring))
         }
+        // M9/T5 honest update: the rule was written when Library was the only way into the reader, so it
+        // pinned ONE occurrence of the navigation expression. The Bookshelves section now reaches the same
+        // reader (S4: "se abre el lector correspondiente" from a shelf too), and the intent of the rule is
+        // that there is one reader entry point, not that only one screen may use it: the expression is
+        // the same in both top-level destinations and the graph still defines the reader once.
         assertEquals(
-            "the reader keeps its one entry point",
-            1,
+            "both top-level destinations enter the reader through the same expression",
+            2,
             navHost.count("navController.navigate(Routes.reader(book.id))"),
         )
+        assertEquals("the reader route is built in one place", 1, navHost.count("fun reader(bookId: String)"))
+        assertEquals("the reader destination is declared once", 1, navHost.count("route = Routes.READER"))
     }
 
     @Test

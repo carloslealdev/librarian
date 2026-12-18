@@ -84,6 +84,9 @@ fun EreaderNavHost() {
             initializer {
                 ShelvesViewModel(
                     repository = app.appContainer.shelfRepository,
+                    // M9/T5 (S3): the book picker's candidates are the library's own books, read from the
+                    // one library repository so a shelf can only offer what the Library shows.
+                    libraryBooks = app.appContainer.bookRepository.books,
                 )
             }
         },
@@ -124,7 +127,9 @@ fun EreaderNavHost() {
         composable(Routes.BOOKSHELVES) {
             // M9/T3 (S1): second top-level destination. M9/T4 (S1/S2): the section renders one state
             // snapshot and reports intents; the bar lives here for the same reason as in the Library
-            // destination.
+            // destination. M9/T5 (S3/S4/S5/S6): the shelf view adds/removes books, flips spine/cover and
+            // opens the reader through the SAME navigation expression Library uses — one reader route,
+            // no format branch here, so routing and the return path stay identical (S4).
             Column(modifier = Modifier.fillMaxSize()) {
                 BookshelvesScreen(
                     uiState = shelvesViewModel.uiState.collectAsState().value,
@@ -142,6 +147,17 @@ fun EreaderNavHost() {
                     onRequestDelete = shelvesViewModel::requestDelete,
                     onDismissDelete = shelvesViewModel::dismissDelete,
                     onConfirmDelete = shelvesViewModel::confirmDelete,
+                    onBookClick = { book -> navController.navigate(Routes.reader(book.id)) },
+                    onOpenBookDetail = shelvesViewModel::openBookDetail,
+                    onDismissBookDetail = shelvesViewModel::dismissBookDetail,
+                    onToggleDisplayMode = shelvesViewModel::toggleDisplayMode,
+                    onRequestRemoveBook = shelvesViewModel::requestRemoveBook,
+                    onDismissRemoveBook = shelvesViewModel::dismissRemoveBook,
+                    onConfirmRemoveBook = shelvesViewModel::confirmRemoveBook,
+                    onOpenBookPicker = shelvesViewModel::openBookPicker,
+                    onDismissBookPicker = shelvesViewModel::dismissBookPicker,
+                    onToggleBookPick = shelvesViewModel::toggleBookPick,
+                    onConfirmBookPicker = shelvesViewModel::confirmBookPicker,
                     modifier = Modifier
                         .weight(1f)
                         .consumeWindowInsets(WindowInsets.navigationBars),

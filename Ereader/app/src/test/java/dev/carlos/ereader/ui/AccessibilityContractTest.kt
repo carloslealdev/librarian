@@ -81,8 +81,13 @@ class AccessibilityContractTest {
         "ui/reader/ReaderScreen.kt" to 1,
         // The Bookshelves section's decorative glyphs: the switcher's drop-down arrow, the menu's
         // active-shelf check and new-shelf plus (each item's own text names it), the palette badge's glyph
-        // (the badge text names the palette), and the two empty-state illustrations above their sentences (M9/T4).
-        "ui/shelves/BookshelvesScreen.kt" to 6,
+        // (the badge text names the palette), the empty-section illustration above its sentence, the empty
+        // shelf's illustration, and the BookmarkAdd glyph of the two "Add books" buttons (their own labels
+        // name the action) (M9/T4/T5).
+        "ui/shelves/BookshelvesScreen.kt" to 8,
+        // The cover image of a book standing front-facing: the title strip over the cover and the detail
+        // sheet's heading name the book, so the picture itself is decorative (M9/T5, S5).
+        "ui/shelves/ShelfBookcase.kt" to 1,
         // The backup row's glyph: the row carries its own label.
         "ui/settings/SettingsScreen.kt" to 1,
     )
@@ -159,6 +164,12 @@ class AccessibilityContractTest {
         "ui/reader/pdf/PdfTableOfContentsSheet.kt" to listOf(
             ".height(120.dp)" to "the thumbnail placeholder that keeps the grid from reflowing while " +
                 "pages render (no text)",
+        ),
+        // M9/T5 (S5): a board is a wooden ledge drawn under its books — a graphic with no text, so its
+        // thickness cannot clip anything at fontScale 2.0. The spine bands are `Spacer`s (exempt).
+        "ui/shelves/ShelfBookcase.kt" to listOf(
+            ".height(ShelfBookcaseMetrics.BOARD_HEIGHT_DP.dp)" to "the shelf board: a wooden ledge under " +
+                "the books, no text",
         ),
     )
 
