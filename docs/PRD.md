@@ -86,6 +86,8 @@ Target: Google Play Store.
 - PDF text layer: search, selection, reflow inside PDFs — **confirmed out (D3)**
 - Cloud folders, downloads, OPDS catalogs — **confirmed out (D4)**
 - DRM / Readium LCP protected books (default: DRM files open as unsupported with a clear warning)
+- Collections/shelves/tags (R10) — user-made **shelves** (name + preset palette) were delivered after
+  v1 as M9 (`odd/tasks/m9-bookshelves.md`); tags and saved collections remain out
 - Text-to-speech / audiobooks
 - Fixed-layout comics/manga reader (basic open is acceptable, optimized UX is not v1)
 - Widgets, Wear OS, tablet-first layouts

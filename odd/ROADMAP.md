@@ -54,23 +54,47 @@ Evidence: `odd/tasks/m8-ux-fixes.md` Log L1–L5.
 the first published v0.2.0 APK had been built with `0.1.1` / 2 by mistake and its assets were
 replaced. The "bump before the release build" rule bit again.
 
+## ✅ M9 — Bookshelves (branch `feature/bookshelves`, not released yet)
+
+A bottom bar (Library | Bookshelves) and a new Bookshelves section where the user creates named
+shelves with one of five preset palettes (terracotta, forest, honey, plum, cedar), switches between
+them, and sees each shelf as a cozy bookcase: shelf boards in the palette, books as spines or front
+covers chosen per book per shelf, books added/removed without ever touching the book itself, and a
+book tap that opens the same reader the Library does. Room 7 → 8 (two additive tables) and backup
+JSON v2 carrying shelves, with v1 files still restoring exactly as before.
+
+Tasks T1–T6, one commit per task (`b7b2f3a` T1 data layer, `ba00730` T2 backup v2, `e5f2fbb` T3
+navigation shell, `19437b6` T4 section, `b64cf8d` T5 bookcase, plus the docs commits); T1 and T2
+independently verified PASS 7/7 each. 796 JVM tests green, `assembleDebug` green.
+Evidence: `odd/tasks/m9-bookshelves.md` Log L1–L16.
+**Not verified on a device:** the bookcase rendering (spine text rotation, board proportions,
+contrast in dark dynamic colour, fontScale 2.0, TalkBack) and the 7 → 8 migration over a real
+library. The palette keys were renamed to the Stitch reference's presets before any release, so no
+stored row or backup file can carry the old `oak/walnut/sage/slate/rose` keys (they fall back to the
+default if one ever shows up).
+
 ## ⬜ Pending — resume order
 
-1. **T18 real-phone smoke** on the owner's Pixel 7, over the published `librarian-0.2.0.apk`
+1. **M9 on a device**: install the `feature/bookshelves` debug/release build on the Pixel 7 and
+   walk the shelf flows — create a shelf with each palette, add/remove books, flip spine/cover, delete
+   a shelf and confirm the books stay in the Library, open an EPUB and a PDF from a shelf, and confirm
+   the 7 → 8 database upgrade over the real library. Then the release decision (version bump, upload,
+   merge) stays with the owner.
+2. **T18 real-phone smoke** on the owner's Pixel 7, over the published `librarian-0.2.0.apk`
    (checklist `odd/tasks/t18-smoke.md`): the anti-spoiler pill's 1dp ring at physical DPI, haptics,
    perceived brightness, real storage latency (`DocumentsContract.deleteDocument`, cover caching,
    big-folder rescan) and the v5→v6→v7 upgrade over a real library. R26 "opens smoothly" is only
    proven with 1,000+ **REAL** files (fixtures: `odd/tools/MakeSmokeFixtures.java`). The parent
    guides the user item by item; the suite wipes books/bookmarks/annotations, so never run it on a
    phone with a real library.
-2. **M7b Play track** (below): Play App Signing R32, listing R33, Data Safety R27.
-3. **M6 boundary**: install the API 26 system image
+3. **M7b Play track** (below): Play App Signing R32, listing R33, Data Safety R27.
+4. **M6 boundary**: install the API 26 system image
    (`sdkmanager "system-images;android-26;google_apis;x86_64"`) — the only place the 999-variable
    SQLite ceiling reproduces; Apache-2.0 notice inventory → M7/R33; Play-side Android vitals row of
    Data Safety → M7/R27.
-4. **Open product decisions**: crash reporting for sideloaded installs (vitals is Play-only) and the
+5. **Open product decisions**: crash reporting for sideloaded installs (vitals is Play-only) and the
    missing UI route to change the library folder once books exist (`LibraryScreen.kt:927`).
-5. **Optional**: delete the already-merged `feature/m8-ux-fixes` branch (local + remote); one
+6. **Optional**: delete the already-merged `feature/m8-ux-fixes` branch (local + remote); one
    independent verifier pass on T19.
 
 ## ⬜ M7b — Play Store (after M7a)
@@ -85,7 +109,8 @@ replaced. The "bump before the release build" rule bit again.
 
 ## v2+ (explicitly out of v1)
 
-- Collections/shelves/tags (R10), text selection + dictionary (R20), home-screen shortcut (R30)
+- Tags and saved collections (R10 — user-made **shelves** landed after v1 as M9), text selection +
+  dictionary (R20), home-screen shortcut (R30)
 - DRM/LCP support (OQ5: currently shown as unsupported), fixed-layout comics UX, OPDS/cloud (D4)
 
 ## Cross-cutting notes
@@ -100,4 +125,5 @@ replaced. The "bump before the release build" rule bit again.
   is a multiplier, minMargins a factor); KSP/AGP pairing needs `android.disallowKotlinSourceSets=false`.
 - Bump `versionName`/`versionCode` **before** `assembleRelease`/`bundleRelease`, every time.
 - Resume protocol: mem_context → mem_search (project-scoped) → feature doc `odd/tasks/*.md` →
-  reconcile tasks → continue at the next unfinished work (the T18 real-phone smoke, then M7b).
+  reconcile tasks → continue at the next unfinished work (M9 on a device, then the T18 real-phone
+  smoke, then M7b).

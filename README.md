@@ -11,7 +11,7 @@ can leave your device.
 | --- | --- |
 | **Application id** | `dev.carlos.ereader` |
 | **Requires** | Android 8.0 or newer (API 26) |
-| **Status** | v0.1.0 — first public release, distributed as a signed APK on GitHub Releases |
+| **Status** | v0.2.0 — distributed as a signed APK on GitHub Releases |
 | **License** | MIT for the app's own code — see [License](#license) |
 
 A Play Store release is planned later. The GitHub APK and the future store build can coexist on
@@ -36,6 +36,19 @@ from one to the other.
 - **Rescan** the folder manually or on app open; new files show up, and broken files are skipped
   with a visible, non-blocking warning.
 - **Delete a book** from the app, which also removes the file itself from the chosen folder.
+
+### Bookshelves
+
+- **Your own shelves**, created with a name and one of five preset palettes (terracotta, forest,
+  honey, plum, cedar). Rename them, delete them, and switch between them from the Bookshelves tab
+  in the bottom bar.
+- **A real bookcase view**: books stand on shelf boards in the shelf's palette, some showing the
+  spine and some the front cover. Any book can be flipped between spine and cover, per shelf.
+- **Add and remove books** from a shelf. A book can be on as many shelves as you like; removing it
+  from a shelf (or deleting the shelf) never deletes the book, its progress, its bookmarks or its
+  notes.
+- **Reading works exactly as in the Library**: tapping a book on a shelf opens the EPUB or PDF
+  reader on the same position, with the same status, bookmarks and annotations.
 
 ### EPUB reader
 
