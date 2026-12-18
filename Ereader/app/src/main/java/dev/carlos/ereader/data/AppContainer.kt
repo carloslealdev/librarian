@@ -10,6 +10,7 @@ import dev.carlos.ereader.data.local.MIGRATION_3_4
 import dev.carlos.ereader.data.local.MIGRATION_4_5
 import dev.carlos.ereader.data.local.MIGRATION_5_6
 import dev.carlos.ereader.data.local.MIGRATION_6_7
+import dev.carlos.ereader.data.local.MIGRATION_7_8
 import dev.carlos.ereader.data.scan.LibraryScanner
 import dev.carlos.ereader.data.scan.SafeDocumentDeleter
 
@@ -41,7 +42,15 @@ class AppContainer(context: Context) {
         appContext,
         EreaderDatabase::class.java,
         "ereader.db",
-    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
+    ).addMigrations(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+        MIGRATION_7_8,
+    ).build()
 
     private val libraryScanner: LibraryScanner = LibraryScanner(appContext)
 
@@ -73,6 +82,15 @@ class AppContainer(context: Context) {
         scanner = libraryScanner,
         documentDeleter = SafeDocumentDeleter(appContext),
     )
+
+    /**
+     * Shelves data the Bookshelves section observes and writes (M9/T1, S2/S3/S6).
+     *
+     * Its own repository next to [bookRepository] because shelf rows live in their own `shelves` /
+     * `shelf_books` tables and every shelf write goes through one ordered queue; the library repository's
+     * scan/reading-state contract stays untouched.
+     */
+    val shelfRepository: ShelfRepository = ShelfRepository(database = database)
 
     /**
      * Backup and restore of the reading data (M6/T11, S11/R29).

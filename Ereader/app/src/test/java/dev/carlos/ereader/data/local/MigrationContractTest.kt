@@ -297,6 +297,158 @@ class MigrationContractTest {
     }
 
     @Test
+    fun `migration covers exactly version 7 to 8`() {
+        assertEquals(7, MIGRATION_7_8.startVersion)
+        assertEquals(8, MIGRATION_7_8.endVersion)
+    }
+
+    @Test
+    fun `migration creates only the shelves and shelf_books tables and their indices`() {
+        // M9/T1, S3/S6/S8: both are *new* tables and their indices, so the migration is additive and
+        // the statement list is compared against the exported v8 schema — the same tripwire bookmarks
+        // (v3 -> v4) and annotations (v6 -> v7) have. Room validates tables and indices right after
+        // migrating, so any disagreement here turns into a crash on the user's next app start.
+        assertEquals(
+            listOf(
+                exportedCreateSql(version = 8, table = "shelves"),
+                exportedCreateSql(version = 8, table = "shelf_books"),
+                exportedIndexCreateSql(
+                    version = 8,
+                    table = "shelf_books",
+                    indexName = "index_shelf_books_shelfId_bookId",
+                ),
+                exportedIndexCreateSql(
+                    version = 8,
+                    table = "shelf_books",
+                    indexName = "index_shelf_books_bookId",
+                ),
+            ),
+            recordedSql { MIGRATION_7_8.migrate(it) },
+        )
+    }
+
+    @Test
+    fun `migration 7 to 8 cannot rewrite the rows it keeps`() {
+        // The preservation proof for two new tables: creating them reads no row, copies no row and
+        // rewrites no row, so the library, bookmarks and annotations already on the device survive
+        // byte for byte. Any UPDATE, DELETE, INSERT, REPLACE, DROP, ALTER or PRAGMA would mean the
+        // migration touches data it was never asked to touch.
+        val statements = recordedSql { MIGRATION_7_8.migrate(it) }
+
+        assertTrue("the migration must create the new tables and indices", statements.isNotEmpty())
+        statements.forEach { statement ->
+            assertTrue(
+                "the migration must only create tables/indices, was: $statement",
+                statement.startsWith("CREATE TABLE IF NOT EXISTS `") ||
+                    statement.startsWith("CREATE UNIQUE INDEX IF NOT EXISTS `") ||
+                    statement.startsWith("CREATE INDEX IF NOT EXISTS `"),
+            )
+            // The foreign-key clause carries `ON UPDATE NO ACTION` and `ON DELETE CASCADE`; those are
+            // referential-action declarations, not row-mutating statements, so strip them before
+            // checking for the row-mutating keywords.
+            val touchingRows = statement
+                .replace("ON UPDATE NO ACTION", "", ignoreCase = true)
+                .replace("ON DELETE CASCADE", "", ignoreCase = true)
+            listOf("DELETE", "UPDATE", "INSERT", "REPLACE", "DROP", "ALTER", "PRAGMA")
+                .forEach { forbidden ->
+                    assertTrue(
+                        "statement '$statement' can touch existing rows ($forbidden)",
+                        !touchingRows.contains(forbidden, ignoreCase = true),
+                    )
+                }
+        }
+    }
+
+    @Test
+    fun `exported schema v8 carries the shelves table`() {
+        // A user-created shelf (S2/S3): stable autoincrement id, user-given name (duplicates allowed,
+        // so no unique constraint), the stable palette key string and the creation day for ordering.
+        assertEquals(
+            listOf(
+                ExportedColumn(name = "id", affinity = "INTEGER", notNull = true),
+                ExportedColumn(name = "name", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "paletteKey", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "createdAtEpochDay", affinity = "INTEGER", notNull = true),
+            ),
+            tableColumns(version = 8, table = "shelves"),
+        )
+        assertTrue(
+            "the shelves id must be an AUTOINCREMENT primary key",
+            exportedCreateSql(version = 8, table = "shelves")
+                .contains("`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL"),
+        )
+    }
+
+    @Test
+    fun `exported schema v8 carries the shelf_books table`() {
+        // The N:M link (S3) with its own per-link display mode (S6): stable autoincrement link id,
+        // the shelf and book it joins, and the stored `SPINE`/`COVER` name in plain TEXT so an enum
+        // refactor cannot corrupt it.
+        assertEquals(
+            listOf(
+                ExportedColumn(name = "id", affinity = "INTEGER", notNull = true),
+                ExportedColumn(name = "shelfId", affinity = "INTEGER", notNull = true),
+                ExportedColumn(name = "bookId", affinity = "TEXT", notNull = true),
+                ExportedColumn(name = "displayMode", affinity = "TEXT", notNull = true),
+            ),
+            tableColumns(version = 8, table = "shelf_books"),
+        )
+        assertTrue(
+            "the shelf_books id must be an AUTOINCREMENT primary key",
+            exportedCreateSql(version = 8, table = "shelf_books")
+                .contains("`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL"),
+        )
+        val text = exportedSchema(version = 8)
+        assertTrue(
+            "the unique shelf/book link index must be exported",
+            text.contains("\"name\": \"index_shelf_books_shelfId_bookId\""),
+        )
+        assertTrue(
+            "the bookId index must be exported",
+            text.contains("\"name\": \"index_shelf_books_bookId\""),
+        )
+        // S3: the links are owned by their shelf and by their book; room's FK actions are pinned in
+        // the real-SQLite probe, and their presence here proves the migration's CREATE TABLE carries
+        // them from the entity.
+        assertTrue(
+            "shelf_books must declare foreign keys",
+            text.contains("\"foreignKeys\""),
+        )
+    }
+
+    @Test
+    fun `exported schema v8 leaves the books, bookmarks and annotations tables untouched`() {
+        // Adding sibling tables is no reason to rebuild any existing one: every book column and the
+        // whole createSql of bookmarks and annotations must be byte-identical between v7 and v8.
+        assertEquals(
+            tableColumns(version = 7, table = "books"),
+            tableColumns(version = 8, table = "books"),
+        )
+        assertEquals(
+            exportedCreateSql(version = 7, table = "bookmarks"),
+            exportedCreateSql(version = 8, table = "bookmarks"),
+        )
+        assertEquals(
+            exportedCreateSql(version = 7, table = "annotations"),
+            exportedCreateSql(version = 8, table = "annotations"),
+        )
+    }
+
+    @Test
+    fun `historical exports never gain the shelves tables`() {
+        // Versions 1-7 shipped without shelves. If one of those files ever contains the tables, the
+        // exports were regenerated rather than extended — and the migration written against them
+        // describes a database no user has.
+        (1..7).forEach { version ->
+            val text = exportedSchema(version)
+            assertFalse(
+                "schema v$version was rewritten with shelves",
+                text.contains("shelves") || text.contains("shelf_books"),
+            )
+        }
+    }
+
+    @Test
     fun `historical exports never gain the annotations table`() {
         // Versions 1-6 shipped without annotations. If one of those files ever contains the table, the
         // exports were regenerated rather than extended — and the migration written against them
@@ -448,6 +600,31 @@ class MigrationContractTest {
         }.toList()
         assertTrue("no columns parsed from the $table table of schema v$version", columns.isNotEmpty())
         return columns
+    }
+
+    /**
+     * The `CREATE [UNIQUE] INDEX` of [indexName] on [table] as Room exported it for [version],
+     * with Room's `${TABLE_NAME}` placeholder resolved.
+     *
+     * Anchored on the table's block and then on the index's own name, the same way
+     * [exportedCreateSql] anchors on the table name, so another table's index can never be read.
+     */
+    private fun exportedIndexCreateSql(version: Int, table: String, indexName: String): String {
+        val text = exportedSchema(version)
+        val blockStart = text.indexOf("\"tableName\": \"$table\"")
+        assertTrue("table $table not found in schema v$version", blockStart >= 0)
+        val nextTable = text.indexOf("\"tableName\": \"", startIndex = blockStart + 1)
+        val block = if (nextTable < 0) text.substring(blockStart) else text.substring(blockStart, nextTable)
+
+        val indexStart = block.indexOf("\"name\": \"$indexName\"")
+        assertTrue("index $indexName not found on $table in schema v$version", indexStart >= 0)
+        val statementKey = "\"createSql\": \""
+        val statementStart = block.indexOf(statementKey, startIndex = indexStart)
+        assertTrue("createSql of $indexName not found in schema v$version", statementStart > indexStart)
+        val sqlStart = statementStart + statementKey.length
+        val sqlEnd = block.indexOf('"', startIndex = sqlStart)
+        assertTrue("unterminated createSql of $indexName in schema v$version", sqlEnd > sqlStart)
+        return block.substring(sqlStart, sqlEnd).replace("\${TABLE_NAME}", table)
     }
 
     /** Reads an exported schema and asserts it belongs to the version the test is about. */
