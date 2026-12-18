@@ -115,7 +115,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 - **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first) + independent `gentle-ai-verify` (PASS 7/7). Commit: `b7b2f3a` ✅ done
 - **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, `PRD`, README). S7. Route: `gentle-ai-worker` + independent `gentle-ai-verify` (PASS 7/7). Commit: `ba00730` ✅ done
 - **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: `e5f2fbb` ✅ done
-- **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: pending
+- **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: `19437b6` ✅ done
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: pending
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: pending
 
@@ -222,3 +222,22 @@ merge remain the user's decision.
   0 failures**, `:app:assembleDebug` BUILD SUCCESSFUL. Not verified: on-device inset behaviour of the bar
   above the library grid (needs the emulator). T3 ships a placeholder Bookshelves body (title + "No
   shelves yet"); T4 replaces it.
+- **L12** — T4 shape (writer `gentle-ai-worker`): `ShelvesViewModel` created above the NavHost in
+  `EreaderNavHost.kt`; pure rules in `ui/shelves/ShelvesState.kt` (`resolveActiveShelf` with fallback
+  when the selected shelf disappears, `shelvesInCreationOrder`, `newlyAddedShelf`, `ShelfNameField` over
+  `ShelfNameRules`); palette presets realigned to the Stitch reference: `TERRACOTTA/SAGE/AMBER/PLUM/CEDAR`
+  (keys `terracotta/sage/amber/plum/cedar`, default TERRACOTTA; labels Terracotta/Forest/Honey/Plum/Cedar)
+  with light/dark colours in `ui/shelves/ShelfPaletteColors.kt` read from `LocalAppDarkTheme`. The feature
+  is unreleased and no shelf row exists on any device, so the T1 keys `oak/walnut/sage/slate/rose` were
+  renamed rather than kept as aliases; `ShelfRulesTest` now pins the new keys and keeps the old ones as
+  unknown-key fallback cases, and the backup tests' palette literals moved to the new keys (backup v2 is
+  unreleased too). Delete asks for confirmation and the message says the books stay in the library (S3).
+  One existing tripwire was legitimately narrowed: `LibraryDeleteBookContractTest` used to flag the bare
+  word "shelf" in any string value (exact only while no feature was called a shelf) and now flags the
+  actual claim (removed from / leaves / off the shelf) — reviewed and accepted, the M6/T15 concern holds.
+- **L13** — T4 evidence: focused suites green (ShelvesStateTest 8, ShelfPaletteColorsTest 5,
+  BookshelvesContractTest 8, ShelfRulesTest 7); full suite `--no-configuration-cache` → **768 tests,
+  0 failures**; `:app:assembleDebug` BUILD SUCCESSFUL. RED observed first as unresolved references to the
+  new rules/enum entry. Not verified: rendered layout/contrast on a device (360dp dialog width, fontScale
+  2.0, dark dynamic colour, TalkBack) and `ShelvesViewModel` itself beyond rules + source contract
+  (no `kotlinx-coroutines-test` dependency). Left for T5: bookcase rows, add/remove books, mode toggle.
