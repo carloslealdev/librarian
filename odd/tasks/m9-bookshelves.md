@@ -114,7 +114,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 
 - **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first) + independent `gentle-ai-verify` (PASS 7/7). Commit: `b7b2f3a` ✅ done
 - **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, `PRD`, README). S7. Route: `gentle-ai-worker` + independent `gentle-ai-verify` (PASS 7/7). Commit: `ba00730` ✅ done
-- **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: pending
+- **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: `e5f2fbb` ✅ done
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: pending
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: pending
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: pending
@@ -209,3 +209,16 @@ merge remain the user's decision.
   counts stay reading-only (shelf counts are T5/T6); the verifier's 8 extra probe tests live in a temp
   scratch outside the repo and are not committed (their behaviors are covered by the committed backup
   tests and the mutation results above).
+- **L11** — T3 shape (inline): `Routes.BOOKSHELVES`; the bar (`ui/navigation/EreaderBottomBar.kt`) is
+  hosted by the LIBRARY and BOOKSHELVES destinations themselves and NOT by the NavHost, so the reader and
+  Settings keep their full-bleed layouts; the content consumes `WindowInsets.navigationBars` so the
+  library's own Scaffold does not pad a second time above the bar; switching uses one `navigateTopLevel`
+  (popUpTo(LIBRARY) + saveState/restoreState + launchSingleTop). Selection is derived from the route,
+  never stored. Copy: `tab_library`, `tab_bookshelves`, `bookshelves_title`, `bookshelves_empty`.
+  Evidence: `BottomNavContractTest` 5 tests (written after the wiring, not RED-first — the RED it did
+  produce was `AccessibilityContractTest`, which requires every `contentDescription = null` glyph to be
+  documented in `decorativeNullSites`: the bar's two glyphs are named by their item label, added as
+  `ui/navigation/EreaderBottomBar.kt` to 1); full suite `--no-configuration-cache` → **747 tests,
+  0 failures**, `:app:assembleDebug` BUILD SUCCESSFUL. Not verified: on-device inset behaviour of the bar
+  above the library grid (needs the emulator). T3 ships a placeholder Bookshelves body (title + "No
+  shelves yet"); T4 replaces it.
