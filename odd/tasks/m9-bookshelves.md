@@ -404,3 +404,15 @@ merge remain the user's decision.
   no review is started for a candidate that is not due, so those five stay unreviewed by design, covered
   by their independent verifiers (T1, T2) and the 820-test suite. The worktree was detached at each
   slice for the assessment and is back on `feature/bookshelves`.
+- **L26** — Published as **v0.3.0** (2026-12-18): release commit `59224d7` on `main` (the feature
+  branch was fast-forwarded into `main`; pushed `b209cf3..59224d7`), tag `v0.3.0`, release
+  https://github.com/carloslealdev/librarian/releases/tag/v0.3.0 with assets `librarian-0.3.0.apk`
+  (SHA-256 `918af6a764174c24dcc052d4f5aa07deb4d28f04c3f949d310a3938d8df2ec04`, single signer = the
+  release cert `07cdee7b…1178ee`, `aapt` reports versionCode 4 / versionName 0.3.0) and
+  `SHA256SUMS.txt`. Release body = the CHANGELOG v0.3.0 section, corrected before publishing (the T6
+  text still said "five preset palettes"; it now names the 15 palettes, the `+` submenu and the picker
+  search). README: Status v0.3.0, a new Bookshelves screenshot `docs/screenshots/04-bookshelves.png`
+  (captured from the Pixel_7 AVD, light theme, Honey palette) added to the Screenshots table, and the
+  sideload section fixed to name the real release assets (`librarian-<version>.apk` + `SHA256SUMS.txt`
+  instead of `app-release.apk`). Evidence at tag time: 820 JVM tests green and `assembleRelease` green,
+  both run after the bump; `apksigner verify --print-certs` shows one signer.
