@@ -1,0 +1,172 @@
+# M9 — Bookshelves: user-made shelves with a cozy bookcase view
+
+New feature after v0.2.0: a top-level **Bookshelves** section where the user creates named shelves
+with a preset color palette, switches between them, and sees the books laid out as a real cozy
+bookcase (some spines, some covers). Opening a book from a shelf behaves exactly like Library.
+One work unit per task on the feature branch `feature/bookshelves` cut from `main` (which holds
+M0–M8); native review candidate is the work-unit commit, never the whole branch.
+
+## Specs
+
+**S1** — New top-level section and navigation.
+
+User, verbatim: "Actualmente en la seccion library se ven todos mis libros (se puede alternar la
+vista entre grilla y lista)\nPero quiero una seccion que se llame Bookshelfs en la que el usuario
+pueda crear estanterias personalizadas (nombre y una paleta de colores\n    entre varias que esten
+pre disponibles al momento de la creacion)\nEn esta seccion el usuario debe poder cambiar entre
+todas sus bookshelfs creadas"
+
+Decision (user): "Bottom bar: Library | Bookshelves" — "Se agrega NavigationBar con dos destinos.
+Es la más natural para una 'sección', pero cambia el chrome de toda la app."
+
+- The section label in app copy is **Bookshelves** (the user's "Bookshelfs" is a spelling slip; app
+  copy is English everywhere else). Recorded in Log L2.
+- A bottom `NavigationBar` carries two top-level destinations: Library and Bookshelves.
+- Existing Library behaviour must keep holding unchanged: grid/list toggle, sort, filters, search,
+  rescan, settings gear, continue-reading card, and the `LibraryLayout` GRID/LIST state.
+
+**S2** — Creating and managing shelves: name + preset palette.
+
+User, verbatim: "el usuario pueda crear estanterias personalizadas (nombre y una paleta de colores
+entre varias que esten pre disponibles al momento de la creacion)"
+
+- A shelf has a user-given name and one palette picked from a fixed, code-defined preset list
+  available at creation time (no user-defined colors, no color picker).
+- The palette is stored by a stable key string; an unknown or missing key falls back to a default
+  palette instead of crashing.
+- The palette supplies the shelf board / background color and its label color, and must render
+  legibly in both the light and the dark app theme (M8 already resolved dark state via
+  `LocalAppDarkTheme`).
+- A blank (whitespace-only) name is rejected; duplicate names are allowed (no unique constraint).
+  Recorded in Log L2.
+
+**S3** — Membership: many shelves per book, and removals are never destructive.
+
+Decision (user): "Varias (relación N:M)" — "Tabla de cruce shelf_books. Más flexible; requiere UI
+para agregar/quitar de cada estantería."
+
+- A book may belong to any number of shelves at once; adding it to one never removes it from
+  another.
+- Removing a book from a shelf, or deleting a whole shelf, deletes only the shelf link (and the
+  shelf row itself); it must never delete a book, its reading progress, its bookmarks or its
+  annotations, and never touches the book's file.
+- Deleting a shelf deletes its links and leaves the books in Library untouched.
+- A shelf lists the same books Library considers visible (same visibility/support rules), so a
+  shelf never shows a phantom entry for a book that is gone.
+
+**S4** — Opening a book from a shelf is reading parity with Library.
+
+User, verbatim: "El comportamiento para leer algo de la bookshelf deberia ser igual al de la
+seccion library, es decir al seleccionar un libro se abre el lector correspondiente y todo lo demas
+funciona igual"
+
+- Selecting a book in a shelf navigates to the same reader route Library uses
+  (`Routes.reader(book.id)`), so format routing (`ReaderDestination.destinationFor`: EPUB →
+  `EpubReaderScreen`, PDF → `PdfReaderScreen`), resume position, reading status, bookmarks,
+  annotations, anti-spoiler height and the return path are identical — one book row, one reader
+  entry point, no duplicated navigation logic.
+
+**S5** — Shelf view: a cozy real bookcase, not a grid.
+
+User, verbatim: "En cuanto a la ui de esta seccion lo que quiero lograr es que se vea como una
+estanteria de libros real (un estante con libros ordenados,\n    algunos mostrando en lomo y otros
+la portada) con un estilo cozy"
+
+- The shelf view draws shelf boards (rows) with books standing on them: spines (narrow, title
+  legible along the spine) mixed with front-facing covers (the existing 2:3 cover box, full cover,
+  `ContentScale.Fit`).
+- Empty state for a shelf with no books: a message plus the action to add books to it.
+- Long shelves scroll lazily; row composition must not re-measure or recompose the whole shelf on
+  every frame.
+
+**S6** — Spine or cover is the user's choice, per book per shelf.
+
+Decision (user): "Lo elige el usuario" — "Cada libro guarda su modo de visualización. Máxima
+libertad, más UI y más datos que migrar."
+
+- Each shelf–book link stores its own display mode (`SPINE` | `COVER`); the same book may be a
+  spine on one shelf and a cover on another.
+- The default for a newly added book is still a stable mixed look (derived from the book id), so an
+  untouched shelf already looks like "algunos en lomo y otros la portada"; the user can flip any
+  book and the choice persists. Recorded in Log L2.
+
+**S7** — Shelves are user data: they travel in the app's backup/restore JSON.
+
+Decision (user): "Sí, incluirlas" — "Sube el formato a VERSION 2 con retrocompatibilidad para leer
+v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
+
+- The backup JSON format bumps to `VERSION = 2`, carrying shelves (name, palette key, book links by
+  the same book identity the file already uses, display mode).
+- A `VERSION = 1` file still restores exactly as today (books, bookmarks, annotations, progress,
+  reading-status overrides) and simply yields no shelves; unknown versions keep being refused.
+- `docs/DATA_SAFETY.md`, `docs/PRIVACY.md` and the PRD/README/CHANGELOG statements about what stays
+  on device and what the backup file contains are updated to match.
+
+**S8** — Room database grows additively; no existing user data is lost.
+
+- `EreaderDatabase` version 7 → 8 with two additive tables (`shelves`, `shelf_books`) and their
+  DAO(s), registered the same way as every prior migration, **no** destructive fallback.
+- The exported `8.json` schema is committed and the existing migration contract test pins the exact
+  SQL for `MIGRATION_7_8`.
+- Books, bookmarks and annotations from M0–M8 survive the migration untouched.
+
+## Tasks
+
+- **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first). Commit: pending
+- **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, PRD). S7. Route: `gentle-ai-worker`. Commit: pending
+- **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: pending
+- **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: pending
+- **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: pending
+- **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: pending
+
+**Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
+tests and docs; the high-risk unit (T1, on-device DB migration) is reviewed alone. Push, PR and
+merge remain the user's decision.
+
+## Log
+
+- **L1** — User, verbatim request: "En realidad creo que todo en conjunto es una feature. Lo que
+  tengo en mente es lo siguiente:\nActualmente en la seccion library se ven todos mis libros (se
+  puede alternar la vista entre grilla y lista)\nPero quiero una seccion que se llame Bookshelfs en
+  la que el usuario pueda crear estanterias personalizadas (nombre y una paleta de colores\n
+  entre varias que esten pre disponibles al momento de la creacion)\nEn esta seccion el usuario
+  debe poder cambiar entre todas sus bookshelfs creadas\n\nEn cuanto a la ui de esta seccion lo que
+  quiero lograr es que se vea como una estanteria de libros real (un estante con libros ordenados,\n
+  algunos mostrando en lomo y otros la portada) con un estilo cozy\n\nHice un modelo de referencia en
+  la plataforma stitch de google, no se si hay alguna manera de pasartelo como referencia para que
+  veas mas o menos lo que quiero lograr\n\nEl comportamiento para leer algo de la bookshelf deberia
+  ser igual al de la seccion library, es decir al seleccionar un libro se abre el lector
+  correspondiente y todo lo demas funciona igual\n\nEs viable este cambio en la app?"
+- **L2** — Decisions from the user's questionnaire answers: placement = bottom bar
+  "Library | Bookshelves"; membership = many shelves per book (N:M); backup = shelves included in
+  the JSON (`VERSION = 2`, read `v1`); spine/cover = the user chooses per book.
+  Inferred conventions recorded so they are visible and overridable: app copy says "Bookshelves"
+  (correct English plural, not the user's "Bookshelfs"); blank names rejected, duplicates allowed;
+  a new link's default display mode comes from a stable book-id hash so an untouched shelf already
+  looks mixed; shelf visibility follows Library's rules.
+- **L3** — Exploration findings (`gentle-ai-explore`, `path:line` evidence): flat `NavHost` with no
+  bottom bar and no tab container — `navigation/EreaderNavHost.kt:57`, routes at `:26-37`,
+  `LibraryViewModel` created above the NavHost `:50-58`; Library screen
+  `ui/library/LibraryScreen.kt:137` (top-bar actions `:196-263`, grid/list toggle `:250-258`),
+  `BookGrid` `LazyVerticalGrid` adaptive min 140 dp `:472-489`, `BookList` `:503`, `BookCard` `:530`,
+  `BookCover` with `aspectRatio(COVER_ASPECT_RATIO = 2f/3f)` `:562`/`:790`, sort/filter is pure state
+  `LibrarySortFilter.kt:64-72` computed in the screen `LibraryScreen.kt:411-413`. Data:
+  `data/local/EreaderDatabase.kt:31-41` version 7 `exportSchema = true`, migrations as top-level
+  vals `:65-:173` (`MIGRATION_6_7` at `:173`), registered in `data/AppContainer.kt:40-44` with **no**
+  destructive fallback, schemas committed under `app/schemas/.../1.json…7.json`, `BookEntity.kt:17-83`
+  with `id: String` SAF-URI hash and reading fields, `BookRepository.kt:249` `books` Flow.
+  Reader entry is a single `onBookClick = { Routes.reader(book.id) }` at `EreaderNavHost.kt:66` plus
+  `navigation/ReaderDestination.kt:25-30`. Theme: M3 `ColorScheme` in `ui/theme/Theme.kt:38-96`,
+  `LocalAppDarkTheme` `:30`, tokens in `ui/theme/Color.kt:3-22`. **No** existing
+  shelf/collection/tag/category entity (grep over `Ereader/` only). Backup: `data/backup/BackupJson.kt:30-54`
+  (`"ereader-backup"`, `VERSION = 1`), `data/backup/ReadingBackupService.kt:39-41` covers reading
+  data only, `data/backup/ReadingRestore.kt:65-70`, `docs/DATA_SAFETY.md:50-52`. Tests: JUnit4 +
+  sqlite-jdbc probes in `app/src/test/...` (`data/local/MigrationContractTest.kt:26` pins exact SQL
+  and compares the exported schema `:77`), instrumented Compose tests in `app/src/androidTest/...`,
+  source-text contract tests as a house pattern. Prior art for spines:
+  `design/librarian-app-icon/02-shelf-spines.html`.
+- **L4** — Autonomy/risk note: T1 is high risk (item 1: additive on-device Room migration on real
+  user data, hard to undo) → test-first migration contract + independent `gentle-ai-verify` before
+  the commit is reported done, and the commit is the native review candidate on its own.
+- **L5** — Pending input for T5: the user's Stitch reference model (export HTML/PNG into
+  `design/bookshelves/`). T1–T4 do not depend on it; T5 waits for it.
