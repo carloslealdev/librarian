@@ -284,3 +284,17 @@ merge remain the user's decision.
   would need a committed-range candidate (`baseRef` + `committedOnly`) whose tip is HEAD — the whole
   branch, which the contract forbids as a candidate; the high-risk work unit `b7b2f3a` would have to be
   the tip of its own slice.
+- **L18** — Device pass on the `Pixel_7` AVD (API 34), 2026-12-18: installed the 0.2.0 debug APK of
+  this branch **over** the v0.1.0 build (no uninstall → the Room upgrade ran on the emulator DB),
+  granted `/sdcard/Download/m9-books` (14 books: 12 `smoke-*.epub` fixtures + `clean-code.epub` +
+  `el-aleph.epub`) and walked the feature with `adb`/`uiautomator`. Verified working: bottom bar and
+  its insets on Library; Bookshelves empty state; New shelf dialog; shelf created (Cozy, Honey) and
+  auto-selected; the palette strip and badge in the header; the bookcase rendering (board in the
+  palette, `Clean Code` and `Smoke Book 0003` as rotated spines, the rest as 2:3 covers with the title
+  strip, rows packed onto boards); the add-books picker (library minus books already on the shelf); and
+  S4 parity — tapping `El Aleph` on the shelf opened the EPUB reader and Back returned to the shelf on
+  the same selection. No crash in logcat. **Defect found:** the create-shelf dialog's palette row
+  overflows at 411 dp — `Plum` is cut and `Cedar` is unreachable there (the shelf header's swatch
+  strip fits all five). Fix pending; checklist: `odd/tasks/m9-smoke.md` (A1–F3, open items marked).
+  Not verified by this pass: dark theme, fontScale 2.0, landscape, TalkBack, a PDF on a shelf, backup
+  v2 export/restore, and the migration's preservation of reading data.
