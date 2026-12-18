@@ -1,6 +1,12 @@
 <resources>
     <string name="app_name">Librarian</string>
     <string name="library_title">Library</string>
+    <!-- M9/T3 (S1): the two top-level destinations of the bottom bar. The section label is "Bookshelves"
+         (correct English plural); the section itself is T4, so its only copy right now is the empty state. -->
+    <string name="tab_library">Library</string>
+    <string name="tab_bookshelves">Bookshelves</string>
+    <string name="bookshelves_title">Bookshelves</string>
+    <string name="bookshelves_empty">No shelves yet</string>
     <string name="switch_to_list">Switch to list layout</string>
     <string name="switch_to_grid">Switch to grid layout</string>
     <!-- The library bar's gear (M6/T12, S19): it replaced the T11 ⋮ menu, whose only entry was the backup

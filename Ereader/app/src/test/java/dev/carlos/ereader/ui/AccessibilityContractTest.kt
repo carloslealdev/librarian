@@ -59,6 +59,9 @@ class AccessibilityContractTest {
         // card's "unsupported file" glyph, the continue-reading glyph (the card reads the book), and the
         // four large empty/warning illustrations that sit above their sentence.
         "ui/library/LibraryScreen.kt" to 8,
+        // The bottom bar's two destination glyphs: each NavigationBarItem carries its own visible label
+        // ("Library" / "Bookshelves"), so the icon adds no text of its own (M9/T3).
+        "ui/navigation/EreaderBottomBar.kt" to 1,
         // Edit and Delete glyphs beside the detail sheet's own labelled buttons.
         "ui/reader/epub/EpubAnnotationDetailsSheet.kt" to 2,
         // The Edit glyph of a row whose text is the selected quote.

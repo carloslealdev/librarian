@@ -1,5 +1,10 @@
 package dev.carlos.ereader.navigation
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -8,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,16 +25,21 @@ import dev.carlos.ereader.data.FolderPreferences
 import dev.carlos.ereader.data.ThemeMode
 import dev.carlos.ereader.ui.library.LibraryScreen
 import dev.carlos.ereader.ui.library.LibraryViewModel
+import dev.carlos.ereader.ui.navigation.EreaderBottomBar
 import dev.carlos.ereader.ui.reader.PdfReaderScreen
 import dev.carlos.ereader.ui.reader.ReaderScreen
 import dev.carlos.ereader.ui.reader.epub.EpubReaderScreen
 import dev.carlos.ereader.ui.reader.rememberBookSnapshot
 import dev.carlos.ereader.ui.settings.SettingsScreen
+import dev.carlos.ereader.ui.shelves.BookshelvesScreen
 import kotlinx.coroutines.launch
 
 /** Route table. Keeping it in one object prevents stringly-typed drift between call sites. */
 object Routes {
     const val LIBRARY = "library"
+
+    /** M9/T3 (S1): the second top-level destination — the host of the user's shelves. */
+    const val BOOKSHELVES = "bookshelves"
     const val READER = "reader/{bookId}"
     const val ARG_BOOK_ID = "bookId"
 
@@ -64,22 +76,50 @@ fun EreaderNavHost() {
 
     NavHost(navController = navController, startDestination = Routes.LIBRARY) {
         composable(Routes.LIBRARY) {
-            LibraryScreen(
-                uiState = libraryViewModel.uiState.collectAsState().value,
-                onToggleLayout = libraryViewModel::toggleLayout,
-                onBookClick = { book -> navController.navigate(Routes.reader(book.id)) },
-                onFolderGranted = { uri ->
-                    // The SAF grant is a system interaction, so it stays at the edge (here),
-                    // not inside the ViewModel which must remain Android-free where possible.
-                    scope.launch {
-                        FolderPreferences.persistReadPermission(context, uri)
-                        libraryViewModel.onFolderGranted(uri)
-                    }
-                },
-                onRescan = libraryViewModel::onRescan,
-                // M6/T12 (S19): the gear in the library bar opens the Settings screen.
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-            )
+            // M9/T3 (S1): the bottom bar is hosted by the top-level destinations themselves, not by the
+            // NavHost, so the reader and Settings keep their full-bleed layouts untouched. The content
+            // consumes the navigation-bar inset the bar below already carries; otherwise the library's
+            // own Scaffold pads a second time and leaves a dead strip above the bar.
+            Column(modifier = Modifier.fillMaxSize()) {
+                LibraryScreen(
+                    uiState = libraryViewModel.uiState.collectAsState().value,
+                    onToggleLayout = libraryViewModel::toggleLayout,
+                    onBookClick = { book -> navController.navigate(Routes.reader(book.id)) },
+                    onFolderGranted = { uri ->
+                        // The SAF grant is a system interaction, so it stays at the edge (here),
+                        // not inside the ViewModel which must remain Android-free where possible.
+                        scope.launch {
+                            FolderPreferences.persistReadPermission(context, uri)
+                            libraryViewModel.onFolderGranted(uri)
+                        }
+                    },
+                    onRescan = libraryViewModel::onRescan,
+                    // M6/T12 (S19): the gear in the library bar opens the Settings screen.
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .consumeWindowInsets(WindowInsets.navigationBars),
+                )
+                EreaderBottomBar(
+                    currentRoute = Routes.LIBRARY,
+                    onNavigate = navController::navigateTopLevel,
+                )
+            }
+        }
+        composable(Routes.BOOKSHELVES) {
+            // M9/T3 (S1): second top-level destination. T4 fills the screen; the bar lives here for the
+            // same reason as in the Library destination.
+            Column(modifier = Modifier.fillMaxSize()) {
+                BookshelvesScreen(
+                    modifier = Modifier
+                        .weight(1f)
+                        .consumeWindowInsets(WindowInsets.navigationBars),
+                )
+                EreaderBottomBar(
+                    currentRoute = Routes.BOOKSHELVES,
+                    onNavigate = navController::navigateTopLevel,
+                )
+            }
         }
         composable(Routes.SETTINGS) {
             // M6/T12 (S19): the Settings screen reads the SAME stored mode the root paints with and writes
@@ -138,5 +178,17 @@ fun EreaderNavHost() {
                 )
             }
         }
+    }
+}
+
+/**
+ * M9/T3 (S1): one bottom-bar tap = one top-level destination. Switching keeps each destination's own
+ * saved state (a half-typed library search survives a visit to the shelves) and never stacks duplicates.
+ */
+private fun NavHostController.navigateTopLevel(route: String) {
+    navigate(route) {
+        popUpTo(Routes.LIBRARY) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }
