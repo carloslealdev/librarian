@@ -4,16 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.3.0] — 2026-12-18
 
 ### Added
 
 - **Bookshelves**: a new section in a bottom bar next to the Library where you create your own
-  shelves — a name plus one of five preset palettes (terracotta, forest, honey, plum, cedar) — and
-  switch between them. Each shelf is drawn as a bookcase: books stand on boards, some as spines and
-  some as front covers, and you choose per book which one it shows. Books are added to and removed
-  from a shelf without ever touching the book, its progress or its notes, and a book can live on as
-  many shelves as you like. Tapping a book on a shelf opens the reader exactly as the Library does.
+  shelves — a name plus one of **15 preset palettes** — and switch between them. The shelf header
+  shows five palette swatches and a `+` that opens the full list. Each shelf is drawn as a bookcase:
+  books stand on boards, some as spines and some as front covers, and you choose per book which one
+  it shows. Adding books to a shelf has a search field by title or author. Removing a book from a
+  shelf — or deleting a shelf — never touches the book, its progress or its notes, and a book can
+  live on as many shelves as you like. Tapping a book on a shelf opens the reader exactly as the
+  Library does.
 - **Backup format v2**: the JSON backup now carries your shelves (names, palettes and the books on
   each, with their spine/cover choice). A v1 backup file still restores exactly as before.
 

@@ -11,7 +11,7 @@ can leave your device.
 | --- | --- |
 | **Application id** | `dev.carlos.ereader` |
 | **Requires** | Android 8.0 or newer (API 26) |
-| **Status** | v0.2.0 — distributed as a signed APK on GitHub Releases |
+| **Status** | v0.3.0 — distributed as a signed APK on GitHub Releases |
 | **License** | MIT for the app's own code — see [License](#license) |
 
 A Play Store release is planned later. The GitHub APK and the future store build can coexist on
@@ -95,7 +95,7 @@ balanced, full) are configurable globally. It works over both EPUB and PDF.
 The app is distributed as a signed APK attached to a GitHub release.
 
 1. On your Android device, open the [Releases](../../releases) page and download the latest
-   `app-release.apk`.
+   `librarian-<version>.apk` (for example `librarian-0.3.0.apk`).
 2. Allow your browser (or file manager) to install apps: **Settings → Apps → Special app access →
    Install unknown apps**, then pick the app you are downloading with and enable it. The exact menu
    path varies slightly between Android versions and manufacturers.
@@ -103,8 +103,9 @@ The app is distributed as a signed APK attached to a GitHub release.
    outside the Play Store — that is expected for a sideloaded build.
 4. Launch **Librarian** and choose the folder that holds your EPUB and PDF files.
 
-If the release notes include a SHA-256 checksum, you can verify the download before installing it
-(`sha256sum app-release.apk`, or `certutil -hashfile app-release.apk SHA256` on Windows).
+Each release publishes a `SHA256SUMS.txt` next to the APK; you can verify the download before
+installing it (`sha256sum librarian-0.3.0.apk`, or `certutil -hashfile librarian-0.3.0.apk SHA256` on
+Windows).
 
 **Requirements:** Android 8.0 (API 26) or newer. The app targets API 37.
 
@@ -148,9 +149,9 @@ new build picks them up on the next scan.
 
 ## Screenshots
 
-| Library | EPUB reader | PDF contents |
-| --- | --- | --- |
-| ![Library grid with reading status](docs/screenshots/01-library.png) | ![EPUB reader with the chapter position pill](docs/screenshots/02-epub-reader.png) | ![PDF contents sheet with page thumbnails](docs/screenshots/03-pdf-reader.png) |
+| Library | Bookshelves | EPUB reader | PDF contents |
+| --- | --- | --- | --- |
+| ![Library grid with reading status](docs/screenshots/01-library.png) | ![A cozy bookshelf with spines and covers on wooden boards](docs/screenshots/04-bookshelves.png) | ![EPUB reader with the chapter position pill](docs/screenshots/02-epub-reader.png) | ![PDF contents sheet with page thumbnails](docs/screenshots/03-pdf-reader.png) |
 
 ## License
 
