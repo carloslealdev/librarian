@@ -19,6 +19,8 @@ Everything below is written to the app's private storage on your device, and sta
 - **Bookmarks** and **annotations** — the places you saved, the text you highlighted, and the notes
   you wrote, together with the location they belong to.
 - **Reading status** — the to-read / reading / finished marker for each book, when you set one by hand.
+- **Shelves** — the shelves you created (each with its name and its preset colour palette) and which
+  books are on each shelf, together with your spine-or-cover choice for a book on a shelf.
 - **Preferences** — reader settings (font, size, spacing, margins, page theme, brightness), the
   anti-spoiler filter settings (including the height you left it at in each book), the app theme, the
   "keep the screen on" choice and the library's sort, filter and layout options.
@@ -46,7 +48,8 @@ keeping the CPU awake during audio playback of a book — neither can transmit a
 
 **Settings → Backup / restore → Export backup** writes a JSON file through the system file picker.
 You choose the destination — a local folder, a download directory, an SD card — and the file contains
-your reading progress, reading-status overrides, bookmarks and annotations. It does not contain your
+your reading progress, reading-status overrides, bookmarks, annotations and your shelves (names,
+palette keys, and which book is on each shelf with its spine/cover mode). It does not contain your
 books.
 
 That file is yours to keep, copy or delete. The app never uploads it anywhere and reads it back only

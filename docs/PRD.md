@@ -67,7 +67,7 @@ Target: Google Play Store.
 | R26 | Performance: 1,000+ books open smoothly; covers cached on disk | Must |
 | R27 | Privacy: no account, no tracking in v1; Play Data Safety form matches reality | Must |
 | R28 | Accessibility: TalkBack labels, large fonts, contrast in both themes | Should |
-| R29 | Backup/restore of reading data (export/import JSON) | Should |
+| R29 | Backup/restore of reading data and shelves (export/import JSON) | Should |
 | R30 | Home-screen shortcut / resume last book | Could |
 
 ### 3.5 Release & engineering

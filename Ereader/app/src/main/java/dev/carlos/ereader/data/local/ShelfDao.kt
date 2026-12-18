@@ -52,6 +52,36 @@ abstract class ShelfDao {
     )
     abstract fun observeBooksForShelf(shelfId: Long): Flow<List<ShelfBookLinkRow>>
 
+    /**
+     * Every shelf row, for the backup export (M9/T2, S7).
+     *
+     * A whole-table read in the same order [observeAll] lists shelves (creation day, then id), so two
+     * exports of one library are byte-identical. No `Flow`: the export is a one-shot snapshot, not a
+     * screen.
+     */
+    @Query("SELECT * FROM shelves ORDER BY createdAtEpochDay ASC, id ASC")
+    abstract suspend fun allShelves(): List<ShelfEntity>
+
+    /**
+     * Every shelf–book link, for the backup export (M9/T2, S7), in shelf then link order.
+     *
+     * One query for the whole table instead of a per-shelf loop: the export groups the rows by `shelfId`
+     * in memory, the same reasoning as `BackupRestoreDao.allBookmarks`.
+     */
+    @Query("SELECT * FROM shelf_books ORDER BY shelfId ASC, id ASC")
+    abstract suspend fun allShelfBookLinks(): List<ShelfBookEntity>
+
+    /**
+     * Step 1 of the shelf restore (M9/T2, S7): drop every shelf, because a restore replaces the shelf list
+     * rather than merging into it — the same replace-all policy the reading data follows.
+     *
+     * WHY no `DELETE FROM shelf_books` next to it: `shelf_books.shelfId` is a `ON DELETE CASCADE` foreign
+     * key ([ShelfBookEntity]), so the links go with their shelf. Books, their progress, bookmarks and
+     * annotations are untouched (S3).
+     */
+    @Query("DELETE FROM shelves")
+    abstract suspend fun deleteAllShelves()
+
     /** @return the generated shelf id. */
     @Insert
     abstract suspend fun insertShelf(shelf: ShelfEntity): Long

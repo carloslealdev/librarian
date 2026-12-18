@@ -93,9 +93,10 @@ class BackupJsonTest {
             "the format tag is the envelope's identity: $json",
             json.contains("\"format\":\"ereader-backup\""),
         )
-        assertTrue("the envelope is versioned: $json", json.contains("\"version\":1"))
+        assertTrue("the envelope is versioned (M9/T2, S7 bumped it to 2): $json", json.contains("\"version\":2"))
         assertTrue("the export day travels with the file: $json", json.contains("\"exportedAtEpochDay\":20612"))
         assertTrue("the books array is the payload: $json", json.contains("\"books\":["))
+        assertTrue("the shelves array travels in v2: $json", json.contains("\"shelves\":["))
         // Compact and single-line: the file is machine-read, and a compact document leaves no room for
         // accidental whitespace rules on either side of the round trip.
         assertFalse("the encoder must not emit raw newlines: $json", json.contains("\n"))
@@ -162,13 +163,213 @@ class BackupJsonTest {
         // Both directions matter: a newer file may hold fields this build would silently drop, and an
         // older one may not have all the fields this build requires. Neither is a "malformed" file — the
         // message the user gets has to name the version, not the damage.
+        //
+        // M9/T2 (S7): versions 1 and 2 are now both readable (v1 = reading data, v2 = reading data +
+        // shelves), so the "newer version" case moves to 3 and stays refused exactly as before.
         assertEquals(
             BackupDecode.Rejected(BackupRejection.UNKNOWN_VERSION),
-            BackupJson.decode("""{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[]}"""),
+            BackupJson.decode("""{"format":"ereader-backup","version":3,"exportedAtEpochDay":1,"books":[],"shelves":[]}"""),
         )
         assertEquals(
             BackupDecode.Rejected(BackupRejection.UNKNOWN_VERSION),
             BackupJson.decode("""{"format":"ereader-backup","version":0,"exportedAtEpochDay":1,"books":[]}"""),
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // M9/T2 (S7): VERSION 2 carries the user's shelves; a v1 file keeps restoring as today.
+    // ---------------------------------------------------------------------------------------------
+
+    private val shelfBackup = backup.copy(
+        shelves = listOf(
+            BackupShelf(
+                name = "Cozy \"Classics\"",
+                paletteKey = "sage",
+                createdAtEpochDay = 20_590L,
+                books = listOf(
+                    BackupShelfBook(title = "Dune", author = "Frank Herbert", format = "PDF", displayMode = "SPINE"),
+                    BackupShelfBook(
+                        title = "The Sea \"and\" the Wind",
+                        author = "Ana Pérez",
+                        format = "EPUB",
+                        displayMode = "COVER",
+                    ),
+                ),
+            ),
+            // A shelf the user created but has not put a book on yet is user data too.
+            BackupShelf(name = "To read", paletteKey = "rose", createdAtEpochDay = 20_600L, books = emptyList()),
+        ),
+    )
+
+    @Test
+    fun `a v2 backup round trips its shelves, palette keys, links and display modes`() {
+        // S7's whole point: the shelves travel. What the app writes is what the app reads back — name,
+        // palette key, creation day, membership (by the same (title, author, format) identity the reading
+        // data uses) and the per-link display mode.
+        assertEquals(
+            BackupDecode.Decoded(shelfBackup),
+            BackupJson.decode(BackupJson.encode(shelfBackup)),
+        )
+    }
+
+    @Test
+    fun `the v2 shelf shape is the documented one`() {
+        val json = BackupJson.encode(shelfBackup)
+
+        assertTrue(
+            "the shelf entry's spelled shape: $json",
+            json.contains(
+                "{\"name\":\"Cozy \\\"Classics\\\"\",\"paletteKey\":\"sage\",\"createdAtEpochDay\":20590," +
+                    "\"books\":[{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"format\":\"PDF\"," +
+                    "\"displayMode\":\"SPINE\"},",
+            ),
+        )
+        assertFalse("the encoder must not emit raw newlines: $json", json.contains("\n"))
+    }
+
+    @Test
+    fun `a hand-written v2 document decodes into shelves`() {
+        // Field names are a contract with every backup written to a device's storage; this pins the shape
+        // instead of trusting the encoder to agree with itself.
+        val json = """{"format":"ereader-backup","version":2,"exportedAtEpochDay":20612,"books":[],
+            "shelves":[{"name":"Classics","paletteKey":"walnut","createdAtEpochDay":20590,
+            "books":[{"title":"Dune","author":"Frank Herbert","format":"EPUB","displayMode":"COVER"}]}]}"""
+
+        assertEquals(
+            BackupDecode.Decoded(
+                ReadingBackup(
+                    exportedAtEpochDay = 20_612L,
+                    books = emptyList(),
+                    shelves = listOf(
+                        BackupShelf(
+                            name = "Classics",
+                            paletteKey = "walnut",
+                            createdAtEpochDay = 20_590L,
+                            books = listOf(
+                                BackupShelfBook(
+                                    title = "Dune",
+                                    author = "Frank Herbert",
+                                    format = "EPUB",
+                                    displayMode = "COVER",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            BackupJson.decode(json),
+        )
+    }
+
+    @Test
+    fun `a v1 file still decodes and yields no shelves`() {
+        // S7: a VERSION = 1 file keeps restoring exactly as today (books, bookmarks, annotations, progress,
+        // reading-status overrides) and simply yields no shelves. Its shape has no `shelves` key at all.
+        val v1 = """{"format":"ereader-backup","version":1,"exportedAtEpochDay":20612,"books":[
+            {"title":"Dune","author":"Frank Herbert","format":"PDF","progressPercent":42,"lastPage":7,
+            "locator":null,"lastOpenedEpochDay":20600,"readingStatus":"FINISHED",
+            "bookmarks":[{"locator":"L1","label":"Chapter 1","createdAtEpochDay":20500}],
+            "annotations":[]}
+            ]}"""
+
+        val decoded = BackupJson.decode(v1)
+
+        assertTrue("a v1 file must still be readable: $decoded", decoded is BackupDecode.Decoded)
+        val backup = (decoded as BackupDecode.Decoded).backup
+        assertEquals(emptyList<BackupShelf>(), backup.shelves)
+        assertEquals(listOf("Dune"), backup.books.map { it.title })
+        assertEquals(42, backup.books.single().progressPercent)
+        assertEquals("FINISHED", backup.books.single().readingStatus)
+        assertEquals(listOf("L1"), backup.books.single().bookmarks.map { it.locator })
+    }
+
+    @Test
+    fun `a v2 file without its shelves array is rejected as malformed`() {
+        // v2 is the version that carries shelves, so a v2 document without them was not written by this
+        // app (or was edited). Accepting it would restore "all shelves" as "no shelves" — a wipe disguised
+        // as a success.
+        assertEquals(
+            BackupDecode.Rejected(BackupRejection.MALFORMED),
+            BackupJson.decode("""{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[]}"""),
+        )
+        assertEquals(
+            BackupDecode.Rejected(BackupRejection.MALFORMED),
+            BackupJson.decode(
+                """{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[],"shelves":{}}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `a v2 shelf entry that is damaged is rejected as malformed`() {
+        // Same fail-closed rule as the book entries: a field present with the wrong type, a missing field
+        // or a blank name (which `ShelfNameRules` refuses to write) is damage, not something to guess at.
+        val brokenShelves = listOf(
+            """{"paletteKey":"sage","createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"Classics","createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"Classics","paletteKey":"sage","books":[]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590}""",
+            """{"name":7,"paletteKey":"sage","createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"Classics","paletteKey":7,"createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":"today","books":[]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":["Dune"]}""",
+            """{"name":"   ","paletteKey":"sage","createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"","paletteKey":"sage","createdAtEpochDay":20590,"books":[]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":[
+                {"author":"Frank Herbert","format":"EPUB","displayMode":"COVER"}]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":[
+                {"title":"Dune","format":"EPUB","displayMode":"COVER"}]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":[
+                {"title":"Dune","author":"Frank Herbert","displayMode":"COVER"}]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":[
+                {"title":"Dune","author":"Frank Herbert","format":"EPUB"}]}""",
+            """{"name":"Classics","paletteKey":"sage","createdAtEpochDay":20590,"books":[
+                {"title":"Dune","author":"Frank Herbert","format":"EPUB","displayMode":7}]}""",
+        )
+
+        brokenShelves.forEach { shelf ->
+            val document =
+                """{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[],"shelves":[$shelf]}"""
+            assertEquals(
+                "must be rejected as malformed: <$document>",
+                BackupDecode.Rejected(BackupRejection.MALFORMED),
+                BackupJson.decode(document),
+            )
+        }
+    }
+
+    @Test
+    fun `a v2 shelf with an unknown palette key or display mode still decodes`() {
+        // S7/T2: the palette key and the display mode are normalised on the way into the database
+        // (`ShelfPaletteRules`, `ShelfDisplayModeRules`), not refused here — a file written by a newer build
+        // with one more palette must restore its shelves with the default palette, not fail to open.
+        val json = """{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[],"shelves":[
+            {"name":"Future","paletteKey":"neon","createdAtEpochDay":20590,"books":[
+            {"title":"Dune","author":"Frank Herbert","format":"EPUB","displayMode":"SIDEWAYS"}]}]}"""
+
+        assertEquals(
+            BackupDecode.Decoded(
+                ReadingBackup(
+                    exportedAtEpochDay = 1L,
+                    books = emptyList(),
+                    shelves = listOf(
+                        BackupShelf(
+                            name = "Future",
+                            paletteKey = "neon",
+                            createdAtEpochDay = 20_590L,
+                            books = listOf(
+                                BackupShelfBook(
+                                    title = "Dune",
+                                    author = "Frank Herbert",
+                                    format = "EPUB",
+                                    displayMode = "SIDEWAYS",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            BackupJson.decode(json),
         )
     }
 

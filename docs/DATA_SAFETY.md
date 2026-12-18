@@ -48,7 +48,8 @@ decoration that reads like a guarantee.
 | Release build stays **minified, non-debuggable, same application id** | `CrashReportingContractTest` |
 
 Reading data — books' SAF references, reading progress, reading-status overrides, bookmarks,
-annotations, reader settings, app theme — lives on the device in Room and DataStore. The only way
+annotations, shelves (name, preset palette key and the books on each shelf with their spine/cover
+mode), reader settings, app theme — lives on the device in Room and DataStore. The only way
 it leaves is a backup file the user explicitly creates through the system file picker (R29).
 
 ## What leaves the device

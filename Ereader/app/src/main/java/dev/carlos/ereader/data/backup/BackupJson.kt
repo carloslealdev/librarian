@@ -2,6 +2,7 @@ package dev.carlos.ereader.data.backup
 
 import dev.carlos.ereader.data.ReadingStatus
 import dev.carlos.ereader.model.BookFormat
+import dev.carlos.ereader.model.ShelfNameRules
 
 /**
  * Why a backup can be refused (S11 rule 2). Three reasons, three messages: "this is not a backup", "this
@@ -27,8 +28,18 @@ sealed interface BackupDecode {
 }
 
 /**
- * The backup file format: `{"format":"ereader-backup","version":1,"exportedAtEpochDay":N,"books":[...]}`
- * (S11 rule 2).
+ * The backup file format (S11 rule 2; shelves added in M9/T2, S7):
+ *
+ * ```
+ * {"format":"ereader-backup","version":2,"exportedAtEpochDay":N,"books":[...],
+ *  "shelves":[{"name":"...","paletteKey":"sage","createdAtEpochDay":N,
+ *              "books":[{"title":"...","author":"...","format":"EPUB","displayMode":"SPINE"}]}]}
+ * ```
+ *
+ * WHY two readable versions: `VERSION = 1` files (reading data only) keep restoring exactly as they did
+ * before shelves existed and simply yield no shelves, so a backup a user already keeps does not become
+ * unreadable in the release that adds shelves. `VERSION = 2` is what this build writes; any other version
+ * is refused (`UNKNOWN_VERSION`), never guessed at.
  *
  * WHY hand-written over Kotlin strings instead of `org.json`: `org.json` is a stubbed Android class in JVM
  * unit tests (see `EpubLocatorJson`), so a codec built on it could only be proven on a device — and this is
@@ -51,7 +62,15 @@ object BackupJson {
     const val FORMAT: String = "ereader-backup"
 
     /** The envelope's version. A future shape bumps it; an unknown one is refused, never guessed. */
-    const val VERSION: Int = 1
+    const val VERSION: Int = 2
+
+    /**
+     * The older, pre-shelves shape (M6/T11) that is still read: `books` only, no `shelves` key at all.
+     *
+     * WHY it is a named constant instead of a magic `1`: the compatibility promise is part of the contract
+     * (S7), and `decode` has to name both dialects it speaks in one place.
+     */
+    const val VERSION_1: Long = 1L
 
     /** The document as the JSON this app writes (S11 rule 2). */
     fun encode(backup: ReadingBackup): String = buildString {
@@ -62,6 +81,11 @@ object BackupJson {
         backup.books.forEachIndexed { index, book ->
             if (index > 0) append(',')
             appendBook(book)
+        }
+        append("],\"shelves\":[")
+        backup.shelves.forEachIndexed { index, shelf ->
+            if (index > 0) append(',')
+            appendShelf(shelf)
         }
         append("]}")
     }
@@ -86,20 +110,70 @@ object BackupJson {
         if (format != FORMAT) return BackupDecode.Rejected(BackupRejection.UNKNOWN_FORMAT)
         val version = (fields["version"] as? JsonValue.Num)?.let { integerOrNull(it.raw) }
             ?: return BackupDecode.Rejected(BackupRejection.MALFORMED)
-        if (version != VERSION.toLong()) return BackupDecode.Rejected(BackupRejection.UNKNOWN_VERSION)
+        if (version != VERSION.toLong() && version != VERSION_1) return BackupDecode.Rejected(BackupRejection.UNKNOWN_VERSION)
 
         val backup = try {
-            readDocument(fields)
+            readDocument(fields, version)
         } catch (_: MalformedBackup) {
             return BackupDecode.Rejected(BackupRejection.MALFORMED)
         }
         return BackupDecode.Decoded(backup)
     }
 
-    private fun readDocument(fields: Map<String, JsonValue>): ReadingBackup = ReadingBackup(
+    /**
+     * Maps the document to the model (S7).
+     *
+     * The version decides one thing only: a `VERSION = 1` file has no `shelves` key, so it yields no
+     * shelves; a v2 file must carry the array. Everything else in the two shapes is identical, so the books
+     * half keeps reading v1 files byte for byte as before.
+     */
+    private fun readDocument(fields: Map<String, JsonValue>, version: Long): ReadingBackup = ReadingBackup(
         exportedAtEpochDay = fields.longAt("exportedAtEpochDay"),
         books = fields.arrayAt("books").map { item -> readBook(item) },
+        shelves = if (version == VERSION_1) {
+            emptyList()
+        } else {
+            fields.arrayAt("shelves").map { item -> readShelf(item) }
+        },
     )
+
+    /**
+     * One shelf entry (M9/T2, S7).
+     *
+     * WHY the name is the one shelf value this codec refuses instead of normalising: `ShelfNameRules` has no
+     * fallback — a blank name is refused when the user types it — so a blank name in a file is damage, and
+     * the strict-codec rule is that a file this build writes can never carry one. The palette key and the
+     * display mode are different: they *do* have a documented fallback (`ShelfPaletteRules.fromStored`,
+     * `ShelfDisplayModeRules.fromStored`), so they are decoded as written and resolved on restore.
+     */
+    private fun readShelf(item: JsonValue): BackupShelf {
+        val fields = item.asObject()
+        val name = ShelfNameRules.validated(fields.stringAt("name")) ?: throw MalformedBackup()
+        return BackupShelf(
+            name = name,
+            paletteKey = fields.stringAt("paletteKey"),
+            createdAtEpochDay = fields.longAt("createdAtEpochDay"),
+            books = fields.arrayAt("books").map { link -> readShelfBook(link) },
+        )
+    }
+
+    /**
+     * One shelf–book link (S7): the book by the same (title, author, format) identity the reading data uses,
+     * plus the link's stored display mode.
+     *
+     * WHY the format is not checked against [BookFormat] like a book entry's is: a link with a format no
+     * reader here knows simply matches no book and is skipped on restore (`ReadingBackupService`), which is
+     * kinder than refusing the whole file for a shelf entry that could never become a row anyway.
+     */
+    private fun readShelfBook(item: JsonValue): BackupShelfBook {
+        val fields = item.asObject()
+        return BackupShelfBook(
+            title = fields.stringAt("title"),
+            author = fields.stringAt("author"),
+            format = fields.stringAt("format"),
+            displayMode = fields.stringAt("displayMode"),
+        )
+    }
 
     private fun readBook(item: JsonValue): BackupBookReading {
         val fields = item.asObject()
@@ -169,6 +243,22 @@ object BackupJson {
             append(",\"selectedText\":\"").appendString(annotation.selectedText).append('"')
             append(",\"note\":").appendNullableString(annotation.note)
             append(",\"createdAtEpochDay\":").append(annotation.createdAtEpochDay)
+            append('}')
+        }
+        append("]}")
+    }
+
+    private fun StringBuilder.appendShelf(shelf: BackupShelf) {
+        append("{\"name\":\"").appendString(shelf.name).append('"')
+        append(",\"paletteKey\":\"").appendString(shelf.paletteKey).append('"')
+        append(",\"createdAtEpochDay\":").append(shelf.createdAtEpochDay)
+        append(",\"books\":[")
+        shelf.books.forEachIndexed { index, link ->
+            if (index > 0) append(',')
+            append("{\"title\":\"").appendString(link.title).append('"')
+            append(",\"author\":\"").appendString(link.author).append('"')
+            append(",\"format\":\"").appendString(link.format).append('"')
+            append(",\"displayMode\":\"").appendString(link.displayMode).append('"')
             append('}')
         }
         append("]}")

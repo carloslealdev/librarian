@@ -253,6 +253,15 @@ private class RecordingShelfDao : ShelfDao() {
 
     override fun observeAll(): Flow<List<ShelfEntity>> = flowOf(shelfRows)
 
+    // The backup half of the DAO (M9/T2) is not what this test drives: the repository never calls it.
+    override suspend fun allShelves(): List<ShelfEntity> = shelfRows
+
+    override suspend fun allShelfBookLinks(): List<ShelfBookEntity> = emptyList()
+
+    override suspend fun deleteAllShelves() {
+        record("delete-all") {}
+    }
+
     override fun observeBooksForShelf(shelfId: Long): Flow<List<ShelfBookLinkRow>> =
         flowOf(linkRows[shelfId].orEmpty())
 

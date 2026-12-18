@@ -2,6 +2,7 @@ package dev.carlos.ereader.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import dev.carlos.ereader.data.backup.ReadingBackupService
 import dev.carlos.ereader.data.local.EreaderDatabase
 import dev.carlos.ereader.data.local.MIGRATION_1_2
@@ -93,11 +94,19 @@ class AppContainer(context: Context) {
     val shelfRepository: ShelfRepository = ShelfRepository(database = database)
 
     /**
-     * Backup and restore of the reading data (M6/T11, S11/R29).
+     * Backup and restore of the reading data and the shelves (M6/T11, S11/R29; shelves in M9/T2, S7).
      *
      * Part of the graph because it needs the DAOs only: the screens resolve it the same way they resolve the
      * repository, and the SAF plumbing (picking and writing a file) stays in the library UI, where Android
      * belongs.
+     *
+     * WHY the database's `withTransaction` is handed in: reading data lives in `BackupRestoreDao` and shelves
+     * in `ShelfDao`, so only the database owner can open the one transaction that makes a restore either
+     * land completely or not at all (the same reason [bookRepository] takes the database, M6/T15).
      */
-    val readingBackupService: ReadingBackupService = ReadingBackupService(database.backupRestoreDao())
+    val readingBackupService: ReadingBackupService = ReadingBackupService(
+        dao = database.backupRestoreDao(),
+        shelfDao = database.shelfDao(),
+        runInTransaction = { block -> database.withTransaction { block() } },
+    )
 }

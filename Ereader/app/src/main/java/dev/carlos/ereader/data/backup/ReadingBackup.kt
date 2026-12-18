@@ -54,12 +54,54 @@ data class BackupAnnotation(
 )
 
 /**
- * The whole backup document (S11 rule 1/2): one export day and one entry per book in the library.
+ * One book on a backed-up shelf (M9/T2, S7).
+ *
+ * WHY the book is named by (title, author, format) and carries no id: the same identity the reading data
+ * already uses ([BackupBookReading]), because `books.id` is a hash of *this* phone's SAF URI and a backup
+ * that referenced it could not find the same book in another folder or on another device. The restore
+ * resolves the triple against the current library and skips a link whose book is not there.
+ *
+ * WHY [displayMode] is a plain string and not the enum: it is the stored wire value
+ * (`ShelfDisplayMode` name), validated on the way in by `ShelfDisplayModeRules.fromStored` — an unknown
+ * value from another build or a hand-edited file falls back to the stable book-id-derived default instead
+ * of making the whole file unreadable.
+ */
+data class BackupShelfBook(
+    val title: String,
+    val author: String,
+    val format: String,
+    val displayMode: String,
+)
+
+/**
+ * One user-created shelf (M9/T2, S7): its name, its preset palette key and its book links in shelf order.
+ *
+ * WHY [createdAtEpochDay] travels too: the shelf list is ordered by creation day then id (`ShelfDao.observeAll`),
+ * so a restore that invented "today" for every shelf would silently rearrange the user's bookcase. The ids
+ * themselves are not exported — they are rows of this device, and a restored shelf is a new row.
+ *
+ * WHY [paletteKey] is the stable key string ([dev.carlos.ereader.model.ShelfPalette.key]) and not a colour:
+ * the same reason the table stores the key — the colours belong to the theme (M8), and an unknown key from a
+ * newer build falls back to the default palette (`ShelfPaletteRules.fromStored`) instead of crashing.
+ */
+data class BackupShelf(
+    val name: String,
+    val paletteKey: String,
+    val createdAtEpochDay: Long,
+    val books: List<BackupShelfBook>,
+)
+
+/**
+ * The whole backup document (S11 rule 1/2; shelves added by M9/T2, S7): one export day, one entry per book in
+ * the library and one entry per shelf the user made.
  *
  * WHY every book is exported, including the ones never opened: the restore is a replace-all (S11), so the
  * file has to describe the whole reading state the user is going back to. Skipping untouched books would
  * make the file a description of *some* books, and "load exactly the backup contents" would then quietly
  * disagree with itself the first time a book was opened after the export.
+ *
+ * WHY [shelves] defaults to empty: a `VERSION = 1` file has no `shelves` key and decodes to no shelves (S7),
+ * and a v1-shaped document keeps round-tripping through this model without a magic sentinel value.
  *
  * WHY the format tag and the version are not fields of this class: they are constants of the codec
  * ([BackupJson.FORMAT] / [BackupJson.VERSION]). Carrying them in the model would let a caller build a
@@ -68,4 +110,5 @@ data class BackupAnnotation(
 data class ReadingBackup(
     val exportedAtEpochDay: Long,
     val books: List<BackupBookReading>,
+    val shelves: List<BackupShelf> = emptyList(),
 )

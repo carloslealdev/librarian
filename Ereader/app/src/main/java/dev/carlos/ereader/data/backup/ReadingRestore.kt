@@ -92,20 +92,35 @@ data class RestorePlan(
  *    rows with one metadata triple can exist (two scans of two copies of a file) and a backup can carry the
  *    same triple twice; without this rule the restored state would depend on iteration order.
  */
+/**
+ * The identity of a book in a backup (S11 rule 1): (title, author, format), trimmed.
+ *
+ * WHY it is a top-level type and not a private one inside [ReadingRestorePlanner]: the shelf restore
+ * (M9/T2, S7) resolves its links against the library with the very same key. A shelf link that matched a
+ * different book than the reading data would put the user's bookmark on one copy and their spine on
+ * another.
+ */
+internal data class BookIdentityKey(val title: String, val author: String, val format: String) {
+    companion object {
+        fun of(title: String, author: String, format: String) =
+            BookIdentityKey(title = title.trim(), author = author.trim(), format = format.trim())
+    }
+}
+
 object ReadingRestorePlanner {
 
     fun plan(snapshot: LibraryReadingSnapshot, backup: ReadingBackup): RestorePlan {
         // Current books by id, so a shuffled library list plans identically.
-        val availableIds = mutableMapOf<MatchingKey, ArrayDeque<String>>()
+        val availableIds = mutableMapOf<BookIdentityKey, ArrayDeque<String>>()
         snapshot.books.sortedBy { it.id }.forEach { book ->
-            availableIds.getOrPut(MatchingKey.of(book.title, book.author, book.format)) { ArrayDeque() }
+            availableIds.getOrPut(BookIdentityKey.of(book.title, book.author, book.format)) { ArrayDeque() }
                 .addLast(book.id)
         }
 
         val matches = mutableListOf<RestoreMatch>()
         val unmatched = mutableListOf<BackupBookReading>()
         backup.books.forEach { entry ->
-            val bookId = availableIds[MatchingKey.of(entry.title, entry.author, entry.format)]?.removeFirstOrNull()
+            val bookId = availableIds[BookIdentityKey.of(entry.title, entry.author, entry.format)]?.removeFirstOrNull()
             if (bookId == null) {
                 unmatched += entry
             } else {
@@ -124,11 +139,4 @@ object ReadingRestorePlanner {
         )
     }
 
-    /** The identity of a book in a backup (S11 rule 1). */
-    private data class MatchingKey(val title: String, val author: String, val format: String) {
-        companion object {
-            fun of(title: String, author: String, format: String) =
-                MatchingKey(title = title.trim(), author = author.trim(), format = format.trim())
-        }
-    }
 }

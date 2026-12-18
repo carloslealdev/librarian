@@ -148,7 +148,7 @@ class VerifierProbeTest {
     @Test
     fun `a hostile file is refused with its own reason and the library is neither read nor written`() = runBlocking {
         val dao = library()
-        val service = ReadingBackupService(dao)
+        val service = ReadingBackupService(dao, TestShelfDao(libraryBooks = { dao.books }))
 
         hostileFiles.forEach { (json, reason) ->
             assertEquals(
@@ -176,7 +176,7 @@ class VerifierProbeTest {
     @Test
     fun `a rejected file leaves the stored snapshot byte-identical`() = runBlocking {
         val dao = library()
-        val service = ReadingBackupService(dao)
+        val service = ReadingBackupService(dao, TestShelfDao(libraryBooks = { dao.books }))
 
         // The snapshot is "everything the export can see": every book row's reading data plus both list
         // tables. Hashing it catches a write of the same length and a changed null, not just a moved count.
@@ -388,7 +388,7 @@ class VerifierProbeTest {
     @Test
     fun `the previewed plan is the plan the transaction applies and its counts add up`() = runBlocking {
         val dao = library()
-        val service = ReadingBackupService(dao)
+        val service = ReadingBackupService(dao, TestShelfDao(libraryBooks = { dao.books }))
 
         val preview = service.preview(BackupJson.encode(backup))
         assertTrue("a valid backup must produce a plan: $preview", preview is RestorePreview.Ready)
@@ -432,7 +432,7 @@ class VerifierProbeTest {
                 createdAtEpochDay = 20_403L,
             )
         }
-        val service = ReadingBackupService(dao)
+        val service = ReadingBackupService(dao, TestShelfDao(libraryBooks = { dao.books }))
         val scannerColumnsBefore = dao.books.associate { it.id to scannerColumns(it) }
 
         val first = service.exportJson(todayEpochDay = 20_612L)
@@ -478,8 +478,9 @@ class VerifierProbeTest {
         """{"format":"other-app-backup","version":1,"exportedAtEpochDay":1,"books":[]}""" to
             BackupRejection.UNKNOWN_FORMAT,
         // A backup from another version of the app in either direction: a newer file may hold fields this
-        // build would silently drop, an older one may lack fields it requires.
-        """{"format":"ereader-backup","version":2,"exportedAtEpochDay":1,"books":[]}""" to
+        // build would silently drop, an older one may lack fields it requires. M9/T2 (S7) made version 2
+        // readable (reading data + shelves), so the "newer" case is version 3.
+        """{"format":"ereader-backup","version":3,"exportedAtEpochDay":1,"books":[],"shelves":[]}""" to
             BackupRejection.UNKNOWN_VERSION,
         """{"format":"ereader-backup","version":0,"exportedAtEpochDay":1,"books":[]}""" to
             BackupRejection.UNKNOWN_VERSION,

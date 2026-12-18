@@ -67,9 +67,10 @@ balanced, full) are configurable globally. It works over both EPUB and PDF.
 
 ### Backup, themes and accessibility
 
-- **Backup / restore** of reading data as a JSON file through the system file picker: reading
-  progress, reading-status overrides, bookmarks and annotations. Restoring replaces the current
-  reading data; your book files are never touched.
+- **Backup / restore** of reading data and shelves as a JSON file through the system file picker:
+  reading progress, reading-status overrides, bookmarks, annotations and your shelves (names, preset
+  palettes and the books on each with their spine/cover mode). Restoring replaces the current reading
+  data and shelves; your book files are never touched.
 - **App theme**: light, dark, or follow system. The reader keeps its own page theme (day, sepia,
   night): a dark app opens the EPUB reader at night, and a theme you pick while reading wins until
   you close the book.
@@ -99,8 +100,8 @@ If the release notes include a SHA-256 checksum, you can verify the download bef
 Librarian is a local-only reader:
 
 - **Your reading data stays on your device.** Books are read from the folder you granted. Reading
-  progress, reading status, bookmarks, annotations, reader settings and the app theme are stored in
-  local databases inside the app's private storage.
+  progress, reading status, bookmarks, annotations, shelves, reader settings and the app theme are
+  stored in local databases inside the app's private storage.
 - **Nothing is collected and nothing is transmitted.** There is no account, no sign-in, no
   advertising, no analytics, no telemetry SDK and no crash-reporting SDK. The app is not granted the
   `INTERNET` permission, so no code inside it can open a network connection.
