@@ -150,7 +150,7 @@ carpeta"
 - **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: `59762dc` ✅ done
 - **T7** Palette presets to 15+ and the header strip limited to 5 + a "+" submenu with every palette. S2. Route: `gentle-ai-worker`. Commit: `4d25e0b` ✅ done
 - **T8** Search bar in the add-books picker (Library search semantics, selection survives filtering). S9. Route: `gentle-ai-worker`. Commit: `513eef9` ✅ done
-- **T9** Rebuild + reinstall on the Pixel_7 AVD, refresh the smoke checklist, device re-check of T7/T8. S2, S9. Route: inline. Commit: pending
+- **T9** Rebuild + reinstall on the Pixel_7 AVD, refresh the smoke checklist, device re-check of T7/T8. S2, S9. Route: inline. Commit: this one ✅ done
 
 **Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
 tests and docs; the high-risk unit (T1, on-device DB migration) is reviewed alone. Push, PR and
@@ -368,3 +368,13 @@ merge remain the user's decision.
   `--no-configuration-cache` → **820 tests, 0 failures**; `:app:assembleDebug` green. Not verified: the
   dialog height with field + 360dp list, IME behaviour at fontScale 2.0 and TalkBack are T9's device
   pass; the Add label reads `Add (0)` while nothing is ticked (disabled), intentional.
+- **L23** — T9 device pass (Pixel_7 AVD, APK rebuilt and installed over the previous branch build):
+  the strip now draws Terracotta/Forest/Honey/Plum + the active Ocean in the fifth slot with the
+  check mark, and the `+` opens a menu listing all 15 from Terracotta to Ochre; picking Ocean
+  repainted the shelf and the board, spines and cover strips stayed legible in **dark theme** (the AVD
+  had switched to dark) — C7 verified on device. The picker shows `Search by title or author`;
+  typing `greta` filtered to `Smoke Book 0006` (author match), ticking it moved the label from
+  `Add (0)` to `Add (1)` and Add added only that book; no crash in logcat. The shelf `Cozy` is now
+  Ocean with 7 books. Not re-verified in this pass: the dialog's New shelf row scrolling to all 15
+  (accepted behaviour, user-observed), the "no matches" state, the 5th key of every single palette on
+  device, TalkBack and fontScale 2.0. Smoke checklist updated (`odd/tasks/m9-smoke.md`).

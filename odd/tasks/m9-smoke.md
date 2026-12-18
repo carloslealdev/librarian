@@ -12,7 +12,7 @@ only a device shows: rendering, insets, contrast, gesture/input behaviour and th
   the old v0.1.0 build without uninstalling, so the Room 5/6 → 8 migration ran on a real DB.
 - Library folder granted: `/sdcard/Download/m9-books` — 14 books (12 generated `smoke-*.epub` from
   `odd/tools/MakeSmokeFixtures.java` + `clean-code.epub` + `el-aleph.epub`). No PDF in the folder.
-- One shelf left behind by the automated pass: **Cozy** (Honey palette) with 6 books.
+- One shelf left behind by the automated passes: **Cozy** (now **Ocean** palette) with 7 books.
 
 Useful commands (Git Bash: export `MSYS_NO_PATHCONV=1` so `/sdcard/...` is not rewritten):
 
@@ -35,12 +35,19 @@ ADB="C:/Users/carlo/AppData/Local/Android/Sdk/platform-tools/adb.exe"
 | Add books picker | OK: lists the library books not already on the shelf, multi-select, `Add` |
 | Tap a book on the shelf → reader | OK: `El Aleph` opens the EPUB reader (same chrome as from the Library); Back returns to the shelf, still on `Cozy` |
 
-## Known defect found by that pass (fix pending)
+## Follow-up landed after that pass (T7/T8, commits `4d25e0b`, `513eef9`)
 
-**The create-shelf dialog clips the palette row.** At 411 dp the five swatches do not fit: `Plum` is
-cut in half and `Cedar` is off-screen, so a shelf cannot be created with the fifth palette from the
-dialog (the shelf header's palette strip below is fine — all five dots fit there). Screenshot
-`/tmp/m9-dialog.png` in the session, finding recorded in `odd/tasks/m9-bookshelves.md` Log L18.
+The earlier "palette row clips in the New shelf dialog" finding (Log L18) was **accepted behaviour**:
+the row scrolls sideways and every colour is reachable there (user's own verdict). What changed
+instead: the preset list grew from 5 to **15 palettes**, and the **shelf header strip** now shows 5
+dots plus a `+` control whose submenu lists all 15. The add-books picker gained a **search field**.
+
+| Step | Result |
+| --- | --- |
+| Header strip after T7 | OK: 5 dots (Terracotta, Forest, Honey, Plum, Ocean — the active one takes the 5th slot) + `+` |
+| `+` submenu | OK: lists all 15 (Terracotta … Ochre); picking Ocean repainted the shelf |
+| Dark theme repaint | OK: board, spine ink and cover title strip legible in Ocean + dark (system dark) |
+| Picker search | OK: `greta` filters to `Smoke Book 0006` by author; ticking it moves the label `Add (0)` → `Add (1)`; Add added only that book |
 
 ## Manual checklist
 
@@ -64,8 +71,9 @@ Legend: `[ ]` open, `[x]` verified by the automated pass above.
 - [x] B2 Name `Cozy` + Honey + Create → the shelf appears and becomes the active one.
 - [ ] B3 **Blank name** (spaces only) + Create → refused with the inline message, nothing is
   created.
-- [ ] B4 **Known defect**: check whether Cedar (5th swatch) is reachable in the dialog. Expected
-  after the fix: either it fits or the row scrolls.
+- [ ] B4 The dialog's palette row scrolls sideways to reach all 15 swatches (accepted behaviour).
+- [ ] B4b The shelf header strip shows at most 5 dots + `+`; `+` lists all 15 and picking one
+  repaints the active shelf (the dot for the current palette carries the check mark).
 - [ ] B5 Create a second shelf with another palette → both appear in the switcher; switching
   changes the painted shelf immediately and the choice survives a rotation.
 - [ ] B6 Rename the active shelf → the new name shows in the switcher and in the badge; the
@@ -90,6 +98,14 @@ Legend: `[ ]` open, `[x]` verified by the automated pass above.
   cover title strip stay legible in all five palettes; the shelf plate is not washed out.
 - [ ] C8 TalkBack: the spine/cover controls announce what they do; the decorative cover glyphs do
   not announce anything meaningless.
+
+### C9 — Picker search (S9)
+
+- [ ] C9a **Add books** shows a search field; typing an author or a title fragment filters the list
+  (case-insensitive, same matching as the Library search).
+- [ ] C9b Ticking a book, then typing a query, then clearing it: the tick is still there and the
+  `Add (n)` count counted the picked set, not the visible rows.
+- [x] C9c On the AVD: `greta` → only `Smoke Book 0006`, `Add (0)` → `Add (1)`, added only that book.
 
 ### D — Reading parity (S4)
 
