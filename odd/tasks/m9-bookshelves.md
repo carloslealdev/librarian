@@ -117,7 +117,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 - **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: `e5f2fbb` ✅ done
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: `19437b6` ✅ done
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: `b64cf8d` ✅ done
-- **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: pending
+- **T6** Close: docs (README, CHANGELOG, ROADMAP, PRD), full `:app:testDebugUnitTest` + `:app:assembleDebug`, per-spec evidence. S1–S8. Route: inline. Commit: `59762dc` ✅ done
 
 **Delivery / slice boundary:** one self-contained reviewable commit per task, each with its own
 tests and docs; the high-risk unit (T1, on-device DB migration) is reviewed alone. Push, PR and
@@ -267,3 +267,20 @@ merge remain the user's decision.
   rotation/centering, board proportions, dark dynamic-colour contrast, fontScale 2.0, TalkBack, scroll
   performance — and `ShelvesViewModel`'s coroutine wiring (source contract only; no
   `kotlinx-coroutines-test` dependency).
+- **L16** — T6 close: docs (`README.md` Bookshelves section + status line to v0.2.0, `CHANGELOG.md`
+  `[Unreleased]`, `docs/PRD.md` §4 note, `odd/ROADMAP.md` M9 block + pending list reordered) committed
+  `59762dc`. Final verification: `:app:testDebugUnitTest --no-configuration-cache` → **796 tests,
+  0 failures, 0 skipped, 0 errors**; `:app:assembleDebug` BUILD SUCCESSFUL.
+- **L17** — Native review gate (RDD switch is ON globally): `gentle_review assess` returned
+  `nativeRisk: unassessable`. First blocker: untracked files (`design/bookshelves/code.html`,
+  `docs/screenshots/_icon-check.png`) require an explicit intended-untracked selection; resolving it with
+  `inspect` + `untrackedScope: exclude` returned the provider stop `managed_assets_outdated` (stale
+  managed asset `sha256:c757216e…c311`). The only offered continuation is
+  `"C:\Users\carlo\AppData\Roaming\npm\node_modules\gentle-pi\.gentle-ai\v4.4.0\gentle-ai.exe" sync --agent pi`,
+  which writes into the npm install outside the project root — NOT run, it needs the owner's
+  authorization. No lineage was created and no authority was burned. Structural note: the review
+  projection is the *workspace* (here only the pre-existing dirty `.idea/*` files and
+  `design/librarian-app-icon/handoffs.json`), not the committed branch, so a native review of this work
+  would need a committed-range candidate (`baseRef` + `committedOnly`) whose tip is HEAD — the whole
+  branch, which the contract forbids as a candidate; the high-risk work unit `b7b2f3a` would have to be
+  the tip of its own slice.
