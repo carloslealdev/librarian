@@ -113,7 +113,7 @@ v1, y actualiza DATA_SAFETY.md y PRIVACY.md."
 ## Tasks
 
 - **T1** Room 7→8: `shelves` + `shelf_books` entities, DAO, repository API, `MIGRATION_7_8`, `8.json` schema, migration contract test. S3, S6, S8. Route: `gentle-ai-worker` (data layer, test-first) + independent `gentle-ai-verify` (PASS 7/7). Commit: `b7b2f3a` ✅ done
-- **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, PRD). S7. Route: `gentle-ai-worker`. Commit: pending
+- **T2** Backup/restore `VERSION = 2` with shelves + `v1` compatibility + docs (`DATA_SAFETY`, `PRIVACY`, `PRD`, README). S7. Route: `gentle-ai-worker` + independent `gentle-ai-verify` (PASS 7/7). Commit: `ba00730` ✅ done
 - **T3** Navigation shell: bottom `NavigationBar` (Library | Bookshelves) + Bookshelves route, Library behaviour untouched. S1. Route: inline. Commit: pending
 - **T4** Bookshelves section: shelf list, create (name + preset palette), switch, rename, delete, per-shelf ViewModel/state. S1, S2. Route: `gentle-ai-worker`. Commit: pending
 - **T5** Shelf view: cozy bookcase (spines + covers), per-book mode toggle, add/remove books, open reader with Library parity. S3, S4, S5, S6. Route: `gentle-ai-worker`. Commit: pending
@@ -192,3 +192,20 @@ merge remain the user's decision.
   five preset palettes: **Bosque, Cedro, Ciruela, Miel, Terracota**). T5 is unblocked; T4 takes the
   five palette names as the preset list of S2. The file is the user's own artifact and is left
   untracked for now.
+- **L9** — T2 shape (writer + independent verify): backup JSON `VERSION = 2` adds a `shelves` array
+  (`name`, `paletteKey`, `createdAtEpochDay`, `books: [{title, author, format, displayMode}]` reusing
+  the pre-existing book identity); a v1 file decodes to `shelves = []` and restores exactly as before;
+  unknown versions still refused. Restore policy mirrors reading data (**replace-all**) and runs in the
+  same `database.withTransaction`: `deleteAllShelves()` then re-insert, so a shelf-step throw rolls
+  both halves back. File values pass through `ShelfNameRules` / palette fallback /
+  `ShelfDisplayModeRules.fromStored`; blank names and unresolvable links are skipped.
+- **L10** — T2 verification evidence: full suite with `--no-configuration-cache` → **750 tests, 0 failures**
+  (59 focused backup tests). Mutation probes by the verifier: disabling the v1 branch → 6 failures;
+  accepting version 3 → 6 failures; lenient `shelves` in v2 → 2 failures. Docs greps confirm no leftover
+  "reading data only" claim. **Gotcha for every later run:** Gradle's configuration cache reuses a
+  previous `--tests` filter, so a plain `:app:testDebugUnitTest` can silently run only the filtered
+  subset — always pass `--no-configuration-cache` for the full suite. Advisories carried forward:
+  `ui/library/LibraryBackup.kt` has no try/catch around `restore` (pre-existing pattern); restore dialog
+  counts stay reading-only (shelf counts are T5/T6); the verifier's 8 extra probe tests live in a temp
+  scratch outside the repo and are not committed (their behaviors are covered by the committed backup
+  tests and the mutation results above).
