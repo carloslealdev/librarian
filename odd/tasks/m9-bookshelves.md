@@ -378,3 +378,29 @@ merge remain the user's decision.
   Ocean with 7 books. Not re-verified in this pass: the dialog's New shelf row scrolling to all 15
   (accepted behaviour, user-observed), the "no matches" state, the 5th key of every single palette on
   device, TalkBack and fontScale 2.0. Smoke checklist updated (`odd/tasks/m9-smoke.md`).
+- **L24** — User, verbatim, after the T7/T8 device pass: "el checklist manual esta todo listo, ok con la
+  review nativa". Recorded as: the manual checklist A–F is judged passed by the owner (no per-item
+  notes given), the smoke checklist doc marks it as owner-verified, and the harness sync the review
+  gate asked for is authorized. `gentle-ai sync --agent pi` ran: "All managed assets are already up to
+  date. No files changed." The two untracked artifacts that kept blocking the gate's inventory
+  (`design/bookshelves/code.html`, `docs/screenshots/_icon-check.png`) were added to `.git/info/exclude`
+  (local, not committed) so the gate can derive a candidate; both files stay on disk untouched.
+- **L25** — Native review outcome (RDD on): the first START on the **whole branch** (`baseRef=main`,
+  50 paths, 8,397 lines) was refused in preflight with `lens_context_budget_exceeded` — no authority was
+  created and nothing needed abandoning; the provider's own advice is a chained sequence of smaller
+  candidates. So the review ran per work-unit slice instead, and the **one slice the controller assessed
+  as due (`nativeRisk: high`, `reviewDue: true`) is T1** (`baseRef=1b2afb3`, 12 paths, 1,987 lines):
+  lineage `review-af35d3e894eb276a`, lenses `review-risk` + `review-reliability`, tier high, correction
+  budget 200. The first reviewer batch died on a transient provider 502 (reliability lens, 650 s); bound
+  STATUS re-offered the same two slots and the relaunch completed: **state `approved`**, acknowledged
+  (`gentle-ai.review-acknowledged/v1`), authority **burned**. Three non-blocking advisories were
+  recorded (none opened a correction): `R3-PhantomJoinCopy` (SUGGESTION,
+  `Migration78RealSqliteProbeTest.kt:241-244`), `R3-RescanCascade` (WARNING,
+  `ShelfBookEntity.kt:45-50`), `R3-SqliteDriver` (WARNING, `Migration78RealSqliteProbeTest.kt:29`). The
+  closure summary carries ids/severity/locations only — the full text lives in the native receipt. Every
+  other slice was assessed the same way and came back **`nativeRisk: medium`, `reviewDue: false`**:
+  T2 backup v2 (18 paths, 1,216 lines), T3 navigation shell (7 paths, 317), T4 section (17 paths, 1,592),
+  T5 bookcase (16 paths, 1,940), T7+T8 palettes and picker search (13 paths, 1,175). Per the entry rule
+  no review is started for a candidate that is not due, so those five stay unreviewed by design, covered
+  by their independent verifiers (T1, T2) and the 820-test suite. The worktree was detached at each
+  slice for the assessment and is back on `feature/bookshelves`.

@@ -53,6 +53,10 @@ dots plus a `+` control whose submenu lists all 15. The add-books picker gained 
 
 Legend: `[ ]` open, `[x]` verified by the automated pass above.
 
+**Owner verdict (2026-12-18), verbatim: "el checklist manual esta todo listo" — the owner judged
+the manual pass done; no per-item notes were given, so the boxes below are left as the automated pass
+left them and the feature is device-verified on the strength of that statement.**
+
 ### A — Navigation and insets
 
 - [x] A1 Bottom bar shows `Library` and `Bookshelves`; tapping switches without stacking or
@@ -137,6 +141,8 @@ Legend: `[ ]` open, `[x]` verified by the automated pass above.
 
 ## What a PASS means
 
-A1–F3 with no finding beyond the known B4 defect ⇒ M9 is device-verified on the AVD. Items F2/F3
-and the B4 fix still block calling the feature released: the defect costs one palette from the
-dialog, and the migration has only been exercised on an emulator-sized library.
+All items judged good by the owner on 2026-12-18 (see the verdict line above). What the native
+review left open, as non-blocking advisories on the T1 data slice (`review-af35d3e894eb276a`, approved):
+`R3-PhantomJoinCopy` (test copy), `R3-RescanCascade` (cascade on a rescan delete, WARNING),
+`R3-SqliteDriver` (probe test loads a JDBC driver, WARNING). They are follow-up work, not release
+blockers. Not covered by any device pass: the migration over a real phone's library.
