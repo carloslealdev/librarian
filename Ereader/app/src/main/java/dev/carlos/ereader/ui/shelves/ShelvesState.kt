@@ -49,6 +49,39 @@ fun resolveActiveShelf(shelves: List<Shelf>, selectedShelfId: Long?): Shelf? {
 fun newlyAddedShelf(previous: List<Shelf>, current: List<Shelf>): Shelf? =
     current.filter { shelf -> previous.none { it.id == shelf.id } }.maxByOrNull { it.id }
 
+/**
+ * How many palette dots the shelf header strip may show (M9/T7, S2 addendum: "dejar solo 5 paletas
+ * mostrandose y un signo de + a la derecha que despliegue un submenu con el total de todos los colores").
+ */
+const val SHELF_STRIP_PALETTE_LIMIT: Int = 5
+
+/**
+ * The palettes the active shelf's header strip draws as dots (M9/T7, S2 addendum): at most
+ * [limit] presets, always including [active], in preset order.
+ *
+ * WHY this rule and not "the first five" or "five around the active one": the strip must never hide the
+ * shelf's current palette (the check mark is the only feedback that a tap changed something), and its
+ * dots must not reshuffle into a different layout every time the user picks a palette from the submenu.
+ * So the strip keeps the preset list's own head — the first four presets are always the same four dots —
+ * and gives the last slot to [active] when the active palette sits past that head: with the default
+ * TERRACOTTA active the strip is exactly the first five, and picking OCEAN shows
+ * TERRACOTTA, SAGE, AMBER, PLUM, OCEAN. The full list of every preset lives in the `+` submenu, which
+ * lists [all] itself; this rule only decides the dots.
+ *
+ * A list shorter than [limit] is shown whole; an [active] palette that is not in [all] (a caller passing a
+ * subset) is left out rather than duplicated, so the strip never paints the same dot twice.
+ */
+fun stripPalettes(
+    active: ShelfPalette,
+    all: List<ShelfPalette> = ShelfPalette.entries,
+    limit: Int = SHELF_STRIP_PALETTE_LIMIT,
+): List<ShelfPalette> {
+    if (limit <= 0) return emptyList()
+    val head = all.take(limit)
+    if (active in head || active !in all || head.isEmpty()) return head
+    return head.dropLast(1) + active
+}
+
 /** What a name submit produced: the trimmed name to store (null when rejected) and the updated field. */
 data class ShelfNameSubmit(val name: String?, val field: ShelfNameField)
 

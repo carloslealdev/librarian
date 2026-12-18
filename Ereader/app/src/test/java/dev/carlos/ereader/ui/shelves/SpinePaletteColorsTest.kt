@@ -20,7 +20,8 @@ import org.junit.Test
  *    `darkInk` flag) while every darker/dark-theme plate takes the light ink;
  *  - **the dark theme deepens the leather** so a spine does not glow on the dark plate;
  *  - **the board is the active palette's** and clears the non-text bar (3:1) against the plate it stands
- *    on in both themes, with a darker lip the board is read by.
+ *    on in both themes, with a darker lip the board is read by — measured for **every** preset (the T4
+ *    five and the M9/T7 growth to 15+), in both themes, never just the first few.
  */
 class SpinePaletteColorsTest {
 
@@ -73,10 +74,12 @@ class SpinePaletteColorsTest {
 
     @Test
     fun `the board is the palette's own and clears the non-text bar in both themes`() {
+        var checked = 0
         listOf("light" to false, "dark" to true).forEach { (theme, darkTheme) ->
             ShelfPalette.entries.forEach { palette ->
                 val colors = ShelfPaletteColors.of(palette, darkTheme)
                 val ratio = contrastRatio(colors.board, colors.container)
+                checked += 1
 
                 assertTrue(
                     "$theme $palette board on its plate: ${ratio.format()}:1 < 3.0 (UI component)",
@@ -88,6 +91,11 @@ class SpinePaletteColorsTest {
                 )
             }
         }
+        assertEquals(
+            "every preset's board must be measured in BOTH app themes (M9/T7 grew the list to 15+)",
+            ShelfPalette.entries.size * 2,
+            checked,
+        )
     }
 
     // ---------------------------------------------------------------- the WCAG machinery

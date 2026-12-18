@@ -82,9 +82,10 @@ class AccessibilityContractTest {
         // The Bookshelves section's decorative glyphs: the switcher's drop-down arrow, the menu's
         // active-shelf check and new-shelf plus (each item's own text names it), the palette badge's glyph
         // (the badge text names the palette), the empty-section illustration above its sentence, the empty
-        // shelf's illustration, and the BookmarkAdd glyph of the two "Add books" buttons (their own labels
-        // name the action) (M9/T4/T5).
-        "ui/shelves/BookshelvesScreen.kt" to 8,
+        // shelf's illustration, the BookmarkAdd glyph of the two "Add books" buttons (their own labels
+        // name the action), and the check marking the active palette in the header strip's "+" submenu
+        // (the submenu row's own text names the palette) (M9/T4/T5/T7).
+        "ui/shelves/BookshelvesScreen.kt" to 9,
         // The cover image of a book standing front-facing: the title strip over the cover and the detail
         // sheet's heading name the book, so the picture itself is decorative (M9/T5, S5).
         "ui/shelves/ShelfBookcase.kt" to 1,

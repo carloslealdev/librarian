@@ -93,8 +93,9 @@ import dev.carlos.ereader.ui.theme.LocalAppDarkTheme
  *
  * The layout follows the user's Stitch reference (`design/bookshelves/code.html`): the top bar with the
  * "new shelf" action, the pill that switches shelves through a menu, the palette swatch strip for the
- * active shelf, and the rounded shelf plate painted in the palette's soft colour. The reference's book
- * rows, book-detail sheet and "favorite books" picker are T5's.
+ * active shelf (five dots plus a `+` submenu listing every preset since M9/T7), and the rounded shelf
+ * plate painted in the palette's soft colour. The reference's book rows, book-detail sheet and
+ * "favorite books" picker are T5's.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -373,9 +374,12 @@ private fun ShelfSwitcher(
 }
 
 /**
- * The five preset swatches for the active shelf (S2, the reference's header strip). Each swatch is a
- * labelled radio-like control: its content description is the palette's own name, and the check glyph
- * plus the semantics `selected` state tell TalkBack which preset is in force.
+ * The header palette strip for the active shelf (S2, and the S2 addendum from M9/T7): at most five
+ * labelled swatches — the pure [stripPalettes] rule's choice, always including the active palette — plus
+ * a `+` control on the right that opens a submenu listing every preset. Each dot is a labelled
+ * radio-like control: its content description is the palette's own name, and the check glyph plus the
+ * semantics `selected` state tell TalkBack which preset is in force. Choosing in the submenu reports the
+ * same [onPaletteSelected] as a dot tap, so both paths repaint the active shelf through one callback.
  */
 @Composable
 private fun ShelfPaletteStrip(
@@ -383,12 +387,16 @@ private fun ShelfPaletteStrip(
     darkTheme: Boolean,
     onPaletteSelected: (ShelfPalette) -> Unit,
 ) {
+    // WHY local and not in the ViewModel: an open menu is not shelf data, the same reason the shelf
+    // switcher keeps its own expanded flag.
+    var paletteMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShelfPalette.entries.forEach { palette ->
+        stripPalettes(active = active.palette).forEach { palette ->
             val isSelected = palette == active.palette
             val colors = ShelfPaletteColors.of(palette, darkTheme)
             IconButton(
@@ -400,6 +408,44 @@ private fun ShelfPaletteStrip(
                     contentDescription = stringResource(palette.labelRes()),
                     tint = colors.accent,
                 )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        // The "+" (S2 addendum): its label names the action, and the menu below it lists every preset.
+        Box {
+            IconButton(onClick = { paletteMenuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.shelves_all_palettes),
+                )
+            }
+            DropdownMenu(
+                expanded = paletteMenuExpanded,
+                onDismissRequest = { paletteMenuExpanded = false },
+            ) {
+                ShelfPalette.entries.forEach { palette ->
+                    val colors = ShelfPaletteColors.of(palette, darkTheme)
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ShelfDot(colors.accent)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(palette.labelRes()))
+                            }
+                        },
+                        // Decorative: the row's own text names the palette; the check marks the active one.
+                        trailingIcon = if (palette == active.palette) {
+                            { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics { selected = palette == active.palette },
+                        onClick = {
+                            paletteMenuExpanded = false
+                            onPaletteSelected(palette)
+                        },
+                    )
+                }
             }
         }
     }

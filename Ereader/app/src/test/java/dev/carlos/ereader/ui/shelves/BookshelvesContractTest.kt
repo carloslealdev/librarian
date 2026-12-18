@@ -18,8 +18,11 @@ import org.junit.Test
  *  - the create/rename dialogs reject a blank name through `ShelfNameRules`, not a local blank check;
  *  - create, rename and delete call the repository methods (and the palette strip the palette one);
  *  - deleting a shelf asks first, and the confirmation promises the books stay in the library (S3);
- *  - the palette presets are the user's reference's five, named in `strings.xml`, and their colours are
- *    resolved from `LocalAppDarkTheme` — never from `ThemeMode` (M8's layering rule).
+ *  - the palette presets are the user's reference's five plus the T7 growth to 15+ (S2 addendum), each
+ *    named in `strings.xml`, and their colours are resolved from `LocalAppDarkTheme` — never from
+ *    `ThemeMode` (M8's layering rule);
+ *  - the header strip shows at most five dots plus a `+` that opens a submenu listing every palette,
+ *    and both paths repaint the active shelf through the same callback (M9/T7).
  *
  * Compose UI needs a device, so the wiring is pinned from the source text as the other contract tests do.
  */
@@ -146,13 +149,18 @@ class BookshelvesContractTest {
     }
 
     @Test
-    fun `the palette presets are the reference's five and are named in strings xml`() {
+    fun `the palette presets are fifteen plus and every one is named in strings xml`() {
         val strings = strings()
         val paletteFile = source("ui/shelves/ShelfPaletteColors.kt")
 
+        // S2 addendum (M9/T7): the first five are still the reference's five; the list grew to 15+.
+        assertTrue(
+            "S2 addendum asks for at least 15 presets, found ${ShelfPalette.entries.size}",
+            ShelfPalette.entries.size >= 15,
+        )
         assertEquals(
             listOf("terracotta", "sage", "amber", "plum", "cedar"),
-            ShelfPalette.entries.map { it.key },
+            ShelfPalette.entries.take(5).map { it.key },
         )
         val expectedLabels = mapOf(
             "terracotta" to "Terracotta",
@@ -160,7 +168,23 @@ class BookshelvesContractTest {
             "amber" to "Honey",
             "plum" to "Plum",
             "cedar" to "Cedar",
+            "ocean" to "Ocean",
+            "indigo" to "Indigo",
+            "moss" to "Moss",
+            "rosewood" to "Rosewood",
+            "sand" to "Sand",
+            "ember" to "Ember",
+            "teal" to "Teal",
+            "lavender" to "Lavender",
+            "graphite" to "Graphite",
+            "ochre" to "Ochre",
         )
+        assertEquals(
+            "every preset must have a pinned English label",
+            expectedLabels.keys.toList(),
+            ShelfPalette.entries.map { it.key },
+        )
+        assertEquals("two presets must never share a label", 15, expectedLabels.values.toSet().size)
         expectedLabels.forEach { (key, label) ->
             assertTrue(
                 "missing English label for the $key preset",
@@ -171,6 +195,80 @@ class BookshelvesContractTest {
                 paletteFile.contains("R.string.shelf_palette_$key"),
             )
         }
+    }
+
+    @Test
+    fun `the header strip shows at most five dots plus a submenu that lists every palette`() {
+        val screen = source("ui/shelves/BookshelvesScreen.kt")
+        val state = source("ui/shelves/ShelvesState.kt")
+        val strings = strings()
+
+        // The count decision is a pure rule in the shelves package, pinned by `ShelvesStateTest`.
+        assertTrue(
+            "the strip choice lives in a pure rule in the shelves package",
+            state.contains("fun stripPalettes("),
+        )
+        assertTrue(
+            "the rule caps the strip at five dots (S2 addendum)",
+            state.contains("const val SHELF_STRIP_PALETTE_LIMIT: Int = 5"),
+        )
+        val strip = screen
+            .substringAfter("private fun ShelfPaletteStrip(")
+            .substringBefore("@Composable\nprivate fun PaletteBadge(")
+        // The row splits at the weight spacer: the dots come from the pure rule, the submenu after the
+        // "+" lists every preset itself.
+        val dots = strip.substringBefore("Spacer(Modifier.weight(1f))")
+        val submenu = strip.substringAfter("Spacer(Modifier.weight(1f))")
+        assertTrue(
+            "the strip's dots are the pure rule's choice for the active palette",
+            dots.contains("stripPalettes(active = active.palette)"),
+        )
+        assertFalse(
+            "the strip must not render every preset as its own dot",
+            dots.contains("ShelfPalette.entries"),
+        )
+        // The "+" is a labelled control (the label rule in `AccessibilityContractTest`) opening a submenu
+        // that lists every available palette, NOT only the five dots.
+        assertTrue("the + opens the submenu through a local open flag", strip.contains("var paletteMenuExpanded by rememberSaveable"))
+        assertTrue("the + button opens the submenu", strip.contains("IconButton(onClick = { paletteMenuExpanded = true })"))
+        assertTrue(
+            "the + control carries a strings.xml label",
+            strip.contains("contentDescription = stringResource(R.string.shelves_all_palettes)"),
+        )
+        assertTrue(
+            "the + label lives in strings.xml",
+            strings.contains("<string name=\"shelves_all_palettes\">"),
+        )
+        assertTrue("the submenu is a DropdownMenu", submenu.contains("DropdownMenu("))
+        assertTrue(
+            "the submenu lists every available palette",
+            submenu.contains("ShelfPalette.entries.forEach { palette ->"),
+        )
+        assertTrue("each submenu row is a menu item", submenu.contains("DropdownMenuItem("))
+        assertTrue(
+            "each submenu row names its palette from strings.xml",
+            strip.contains("stringResource(palette.labelRes())"),
+        )
+        // Choosing in the submenu repaints the active shelf exactly as a strip tap does: both paths call
+        // the same callback with the chosen palette, wired to the active shelf's id.
+        assertEquals(
+            "both the strip dots and the submenu items choose through onPaletteSelected(palette)",
+            2,
+            strip.count("onPaletteSelected(palette)"),
+        )
+        assertTrue(
+            "the strip repaints the active shelf through the one palette write",
+            screen.contains("onPaletteSelected = { palette -> onChangePalette(active.id, palette) },"),
+        )
+        assertEquals(
+            "the create dialog keeps its own every-preset row (S2 addendum: accepted behaviour)",
+            2,
+            screen.count("ShelfPalette.entries.forEach { palette ->"),
+        )
+        assertTrue(
+            "the create dialog's palette row still scrolls horizontally (accepted in S2 addendum)",
+            screen.contains("Modifier.horizontalScroll(rememberScrollState())"),
+        )
     }
 
     @Test

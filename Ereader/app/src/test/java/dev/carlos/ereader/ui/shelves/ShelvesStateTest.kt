@@ -15,7 +15,9 @@ import org.junit.Test
  * these functions, so this is where the section's decisions are held down without a device —
  * - which shelf is active, including the fallback when the chosen shelf is deleted (S1);
  * - the creation order the switcher lists shelves in (S1);
- * - that the name field validates through the one name rule, `ShelfNameRules` (S2).
+ * - that the name field validates through the one name rule, `ShelfNameRules` (S2);
+ * - which palettes the header strip shows: at most five, always including the active one (S2 addendum,
+ *   M9/T7).
  */
 class ShelvesStateTest {
 
@@ -96,6 +98,73 @@ class ShelvesStateTest {
 
         assertEquals("Cozy Classics", submit.name)
         assertFalse(submit.field.showError)
+    }
+
+    @Test
+    fun `the strip shows the first five presets in preset order when the active one is among them`() {
+        // S2 addendum (M9/T7): at most five dots — the preset order's head is the stable default look.
+        ShelfPalette.entries.take(5).forEach { active ->
+            assertEquals(
+                ShelfPalette.entries.take(5),
+                stripPalettes(active),
+            )
+        }
+        assertEquals(5, SHELF_STRIP_PALETTE_LIMIT)
+    }
+
+    @Test
+    fun `the strip always includes the active palette, at most five dots, without duplicates`() {
+        ShelfPalette.entries.forEach { active ->
+            val shown = stripPalettes(active)
+
+            assertTrue("the active palette $active must be visible in the strip", active in shown)
+            assertEquals("the strip shows at most five palettes", 5, shown.size)
+            assertEquals("no palette may appear twice in the strip", shown.size, shown.toSet().size)
+            // Preset order is kept, so the dots do not jump around as the user switches palettes.
+            assertEquals(
+                "the strip must stay in preset order",
+                shown.sortedBy { palette -> ShelfPalette.entries.indexOf(palette) },
+                shown,
+            )
+        }
+    }
+
+    @Test
+    fun `an active palette past the fifth takes the last slot instead of a sixth dot`() {
+        // Ocean is the sixth preset: the strip keeps the first four and gives the fifth slot to the active
+        // palette, so the user can see the current choice without the strip growing past five dots.
+        assertEquals(
+            listOf(
+                ShelfPalette.TERRACOTTA,
+                ShelfPalette.SAGE,
+                ShelfPalette.AMBER,
+                ShelfPalette.PLUM,
+                ShelfPalette.OCEAN,
+            ),
+            stripPalettes(ShelfPalette.OCEAN),
+        )
+        assertEquals(
+            listOf(
+                ShelfPalette.TERRACOTTA,
+                ShelfPalette.SAGE,
+                ShelfPalette.AMBER,
+                ShelfPalette.PLUM,
+                ShelfPalette.OCHRE,
+            ),
+            stripPalettes(ShelfPalette.OCHRE),
+        )
+    }
+
+    @Test
+    fun `the strip rule tolerates a shorter preset list and an unknown active palette`() {
+        val shorter = listOf(ShelfPalette.OCEAN, ShelfPalette.SAND)
+
+        assertEquals(shorter, stripPalettes(active = ShelfPalette.OCEAN, all = shorter))
+        // An active palette outside the given list never crashes or duplicates a dot.
+        assertEquals(
+            listOf(ShelfPalette.OCEAN, ShelfPalette.SAND),
+            stripPalettes(active = ShelfPalette.GRAPHITE, all = shorter),
+        )
     }
 
     @Test

@@ -27,14 +27,28 @@
     <string name="shelves_delete_title">Delete shelf</string>
     <string name="shelves_delete_message">“%1$s” will be deleted. The books on it stay in your library.</string>
     <string name="shelves_delete_confirm">Delete</string>
-    <!-- The five preset palettes (M9/T4, S2), the user's Stitch reference names in English: Terracota,
-         Bosque, Miel, Ciruela, Cedro. The stored keys stay the reference's own (terracotta, sage, amber,
-         plum, cedar) in ShelfPalette; these labels are what the picker and the badge show. -->
+    <!-- The preset palettes (M9/T4, S2, grown to 15+ by M9/T7). The first five are the user's Stitch
+         reference names in English: Terracota, Bosque, Miel, Ciruela, Cedro. Their stored keys stay the
+         reference's own (terracotta, sage, amber, plum, cedar) in ShelfPalette and are unchanged by T7;
+         the added ten use fresh descriptive keys. These labels are what the picker, the badge, the
+         header strip and the "+" submenu show. -->
     <string name="shelf_palette_terracotta">Terracotta</string>
     <string name="shelf_palette_sage">Forest</string>
     <string name="shelf_palette_amber">Honey</string>
     <string name="shelf_palette_plum">Plum</string>
     <string name="shelf_palette_cedar">Cedar</string>
+    <string name="shelf_palette_ocean">Ocean</string>
+    <string name="shelf_palette_indigo">Indigo</string>
+    <string name="shelf_palette_moss">Moss</string>
+    <string name="shelf_palette_rosewood">Rosewood</string>
+    <string name="shelf_palette_sand">Sand</string>
+    <string name="shelf_palette_ember">Ember</string>
+    <string name="shelf_palette_teal">Teal</string>
+    <string name="shelf_palette_lavender">Lavender</string>
+    <string name="shelf_palette_graphite">Graphite</string>
+    <string name="shelf_palette_ochre">Ochre</string>
+    <!-- The header strip's "+" control (M9/T7, S2 addendum): it opens the submenu with every palette. -->
+    <string name="shelves_all_palettes">All palettes</string>
     <!-- The shelf view (M9/T5, S3/S5/S6): the bookcase's own copy. Adding books comes from the library
          (the picker), a book flips between spine and cover per shelf, and taking a book off a shelf only
          drops the link — the copy says the book stays in the library, because nothing is deleted (S3). -->

@@ -20,24 +20,44 @@ data class Shelf(
 )
 
 /**
- * The fixed, code-defined shelf palettes (M9/T1, S2), aligned with the user's reference (M9/T4).
+ * The fixed, code-defined shelf palettes (M9/T1, S2), aligned with the user's reference (M9/T4) and
+ * grown to 15+ (M9/T7, S2 addendum).
  *
- * The five presets are the user's Stitch reference's five (`design/bookshelves/code.html`: Terracota,
- * Bosque, Miel, Ciruela, Cedro). [key] is the reference's own `data-palette` value and the stable
- * stored value (`shelves.paletteKey` and the backup JSON, M9/T2) — never a colour — so the palette
- * follows the light/dark app theme (M8) without touching a stored row. The English labels live in
- * `res/values/strings.xml` (`shelf_palette_*`) and the light/dark colours in
- * `ui/shelves/ShelfPaletteColors.kt`, because both are presentation the model does not own.
+ * The first five presets are the user's Stitch reference's five (`design/bookshelves/code.html`:
+ * Terracota, Bosque, Miel, Ciruela, Cedro) in the order the user approved; the rest are the T7 growth,
+ * appended so no existing preset moved. [key] is the first five's `data-palette` value (and a fresh
+ * descriptive token for the added ones) and the stable stored value (`shelves.paletteKey` and the backup
+ * JSON, M9/T2) — never a colour — so the palette follows the light/dark app theme (M8) without touching
+ * a stored row. The English labels live in `res/values/strings.xml` (`shelf_palette_*`) and the
+ * light/dark colours in `ui/shelves/ShelfPaletteColors.kt`, because both are presentation the model does
+ * not own.
+ *
+ * WHY the added keys are fresh (`ocean`, `indigo`, ...) and none is `oak`/`walnut`/`slate`/`rose`: those
+ * four retired T1 keys stay unknown so `ShelfPaletteRules.fromStored` keeps falling back to the default
+ * for any row still carrying one (S2 addendum, pinned by [dev.carlos.ereader.data.ShelfRulesTest]).
  *
  * Pinned by [dev.carlos.ereader.data.ShelfRulesTest] so renaming an entry cannot silently change
  * every stored shelf's colour.
  */
 enum class ShelfPalette(val key: String) {
+    // The user's reference's five (M9/T4): keys, labels and colours unchanged by T7.
     TERRACOTTA("terracotta"),
     SAGE("sage"),
     AMBER("amber"),
     PLUM("plum"),
     CEDAR("cedar"),
+
+    // M9/T7 (S2 addendum): ten more presets to reach the 15 the user asked for, appended in order.
+    OCEAN("ocean"),
+    INDIGO("indigo"),
+    MOSS("moss"),
+    ROSEWOOD("rosewood"),
+    SAND("sand"),
+    EMBER("ember"),
+    TEAL("teal"),
+    LAVENDER("lavender"),
+    GRAPHITE("graphite"),
+    OCHRE("ochre"),
     ;
 
     companion object {

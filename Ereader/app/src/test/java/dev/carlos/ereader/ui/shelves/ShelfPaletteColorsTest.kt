@@ -8,14 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The five preset palettes' UI mapping (M9/T4, S2), measured on the JVM (house pattern:
+ * The preset palettes' UI mapping (M9/T4, S2/S2 addendum), measured on the JVM (house pattern:
  * `ThemeContrastTest`).
  *
  * WHAT is pinned and why:
- *  - **the reference's five palettes**: the accent colours are the user's Stitch reference
- *    (`design/bookshelves/code.html`, `shelf-terracotta` #B4533C, `shelf-sage` #4A6B53, `shelf-amber`
- *    #A86924, `shelf-plum` #7A3E48, `shelf-cedar` #8A4F2B) and the light container is its soft plate;
- *    dropping or re-ordering the presets would silently change the picker the user approved;
+ *  - **the reference's five palettes stay first and unchanged**: the accent colours are the user's Stitch
+ *    reference (`design/bookshelves/code.html`, `shelf-terracotta` #B4533C, `shelf-sage` #4A6B53,
+ *    `shelf-amber` #A86924, `shelf-plum` #7A3E48, `shelf-cedar` #8A4F2B) and the light container is its
+ *    soft plate; M9/T7 grew the list to at least 15 (S2 addendum) without touching those five;
+ *  - **at least fifteen uniquely keyed presets, none reusing a retired key**: a duplicated key would
+ *    store shelves as the wrong palette, and reusing a retired T1 key would break its fallback pin;
  *  - **legibility in both app themes** (S2): each palette's label/ink colour clears WCAG AA (4.5:1)
  *    on its own container in light AND dark, and its accent clears the non-text bar (3:1) on the
  *    container it is painted on — otherwise the shelf heading or the swatch vanishes in one theme;
@@ -41,16 +43,29 @@ class ShelfPaletteColorsTest {
     )
 
     @Test
-    fun `the five presets are the reference's five in the reference's order`() {
+    fun `the first five presets are still the reference's five in the reference's order`() {
+        // M9/T7 grew the list to 15+: the user's five presets stay first and unchanged, so no existing
+        // shelf loses its key or repaints.
         assertEquals(
             listOf("terracotta", "sage", "amber", "plum", "cedar"),
-            ShelfPalette.entries.map { it.key },
+            ShelfPalette.entries.take(5).map { it.key },
         )
     }
 
     @Test
+    fun `the preset list offers at least fifteen uniquely keyed fresh palettes`() {
+        val keys = ShelfPalette.entries.map { it.key }
+
+        assertTrue("S2 addendum asks for at least 15 presets, found ${keys.size}", keys.size >= 15)
+        assertEquals("two presets must never share a stored key", keys.size, keys.toSet().size)
+        listOf("oak", "walnut", "slate", "rose").forEach { retired ->
+            assertTrue("the retired T1 key '$retired' must not be a live preset", retired !in keys)
+        }
+    }
+
+    @Test
     fun `the light theme paints the reference accents and soft plates`() {
-        ShelfPalette.entries.forEach { palette ->
+        ShelfPalette.entries.take(5).forEach { palette ->
             val colors = ShelfPaletteColors.of(palette, darkTheme = false)
             assertEquals("$palette accent", referenceLightAccents[palette], colors.accent)
             assertEquals("$palette container", referenceLightContainers[palette], colors.container)
@@ -81,11 +96,13 @@ class ShelfPaletteColorsTest {
     @Test
     fun `every preset stays legible in both app themes`() {
         val shortfalls = mutableListOf<String>()
+        var checked = 0
         listOf("light" to false, "dark" to true).forEach { (theme, darkTheme) ->
             ShelfPalette.entries.forEach { palette ->
                 val colors = ShelfPaletteColors.of(palette, darkTheme)
                 val text = contrastRatio(colors.onContainer, colors.container)
                 val accent = contrastRatio(colors.accent, colors.container)
+                checked += 1
 
                 println("$theme $palette: text ${text.format()}:1, accent ${accent.format()}:1")
                 if (text < 4.5) {
@@ -97,6 +114,11 @@ class ShelfPaletteColorsTest {
             }
         }
 
+        assertEquals(
+            "every preset must be measured in BOTH app themes, not just the first few",
+            ShelfPalette.entries.size * 2,
+            checked,
+        )
         assertTrue("WCAG contrast shortfalls:\n" + shortfalls.joinToString("\n"), shortfalls.isEmpty())
     }
 
