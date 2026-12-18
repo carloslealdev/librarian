@@ -92,10 +92,10 @@ default if one ever shows up).
    7 → 8 upgrade and the bookcase rendering at physical DPI. Follow-up work (non-blocking), from the
    native review's advisories: `R3-RescanCascade` (cascade on a rescan delete),
    `R3-SqliteDriver` (the probe test loads a JDBC driver), `R3-PhantomJoinCopy` (test copy).
-2. **T18 real-phone smoke** on the owner's Pixel 7, over the published `librarian-0.2.0.apk`
+2. **T18 real-phone smoke** on the owner's Pixel 7, over the published `librarian-0.3.0.apk`
    (checklist `odd/tasks/t18-smoke.md`): the anti-spoiler pill's 1dp ring at physical DPI, haptics,
    perceived brightness, real storage latency (`DocumentsContract.deleteDocument`, cover caching,
-   big-folder rescan) and the v5→v6→v7 upgrade over a real library. R26 "opens smoothly" is only
+   big-folder rescan) and the v5→…→v8 upgrade over a real library. R26 "opens smoothly" is only
    proven with 1,000+ **REAL** files (fixtures: `odd/tools/MakeSmokeFixtures.java`). The parent
    guides the user item by item; the suite wipes books/bookmarks/annotations, so never run it on a
    phone with a real library.
@@ -106,8 +106,8 @@ default if one ever shows up).
    Data Safety → M7/R27.
 5. **Open product decisions**: crash reporting for sideloaded installs (vitals is Play-only) and the
    missing UI route to change the library folder once books exist (`LibraryScreen.kt:927`).
-6. **Optional**: delete the already-merged `feature/m8-ux-fixes` branch (local + remote); one
-   independent verifier pass on T19.
+6. **Optional**: delete the already-merged `feature/m8-ux-fixes` and `feature/bookshelves` branches
+   (local + remote); one independent verifier pass on T19.
 
 ## ⬜ M7b — Play Store (after M7a)
 
@@ -137,6 +137,12 @@ default if one ever shows up).
   the real paths; library field semantics/units must be verified against sources (Readium fontSize
   is a multiplier, minMargins a factor); KSP/AGP pairing needs `android.disallowKotlinSourceSets=false`.
 - Bump `versionName`/`versionCode` **before** `assembleRelease`/`bundleRelease`, every time.
+- **Local ignore list**: `.git/info/exclude` (not committed) keeps `design/bookshelves/` (the owner's
+  Stitch reference `code.html`) and `docs/screenshots/_icon-check.png` out of the untracked inventory so
+  the gentle-ai review gate can derive a candidate. A fresh clone has neither file; nothing tracked is
+  affected. If the design reference should be versioned, drop it from that list and commit it.
+- **Full-suite trap**: always `--no-configuration-cache` when running `:app:testDebugUnitTest` — a
+  cached `--tests` filter is reused and silently runs only that subset (found in M9).
 - Resume protocol: mem_context → mem_search (project-scoped) → feature doc `odd/tasks/*.md` →
   reconcile tasks → continue at the next unfinished work (the M9 real-phone check, then the T18
   real-phone smoke, then M7b).
