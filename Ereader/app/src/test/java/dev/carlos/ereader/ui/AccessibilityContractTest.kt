@@ -79,6 +79,10 @@ class AccessibilityContractTest {
         "ui/reader/PdfReaderScreen.kt" to 2,
         // The reader stub's illustration, above its placeholder message.
         "ui/reader/ReaderScreen.kt" to 1,
+        // The Bookshelves section's decorative glyphs: the switcher's drop-down arrow, the menu's
+        // active-shelf check and new-shelf plus (each item's own text names it), the palette badge's glyph
+        // (the badge text names the palette), and the two empty-state illustrations above their sentences (M9/T4).
+        "ui/shelves/BookshelvesScreen.kt" to 6,
         // The backup row's glyph: the row carries its own label.
         "ui/settings/SettingsScreen.kt" to 1,
     )

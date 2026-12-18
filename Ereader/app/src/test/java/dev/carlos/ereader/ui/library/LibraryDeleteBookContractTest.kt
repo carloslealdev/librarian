@@ -161,13 +161,24 @@ class LibraryDeleteBookContractTest {
         assertEquals("the dialog title must name the action too", "Delete book", stringValue("library_delete_title"))
         // Every string VALUE, not the file text: the comments around these keys deliberately quote the
         // rejected wording ("Remove from shelf") to record why it was rejected, and that quote must stay.
+        //
+        // M9/T4 honest update: the rule used to flag the bare word "shelf" in any string value, which was
+        // exact while no feature was called a shelf. The Bookshelves section legitimately names shelves in
+        // its own copy ("New shelf", "Rename shelf", "Delete shelf", "No books on this shelf yet."), so
+        // the tripwire now looks for the claim it was written against — a book being *removed from* or
+        // *leaving* a shelf — which is what would soften this app's book deletion into a lie.
         val soft = Regex("<string name=\"([^\"]+)\">(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
             .findAll(strings())
-            .filter { it.groupValues[2].contains("shelf", ignoreCase = true) }
+            .filter { FORBIDS_A_BOOK_LEAVING_A_SHELF.containsMatchIn(it.groupValues[2]) }
             .map { it.groupValues[1] }
             .toList()
         assertEquals("no string may claim the book merely leaves the shelf", emptyList<String>(), soft)
     }
+
+    /** The wording that would describe deleting a book as a shelf removal (M6/T15's rejected copy). */
+    private val FORBIDS_A_BOOK_LEAVING_A_SHELF = Regex(
+        "(?i)remove[d]? from (the )?shelf|leaves? (the |a )?shelf|left (the )?shelf|off the shelf",
+    )
 
     @Test
     fun `the dialog says what happens and that it cannot be undone`() {

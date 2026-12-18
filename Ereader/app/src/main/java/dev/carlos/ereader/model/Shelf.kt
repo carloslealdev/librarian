@@ -20,18 +20,24 @@ data class Shelf(
 )
 
 /**
- * The fixed, code-defined shelf palettes (M9/T1, S2).
+ * The fixed, code-defined shelf palettes (M9/T1, S2), aligned with the user's reference (M9/T4).
  *
- * [key] is the stable stored value (`shelves.paletteKey` and the backup JSON, M9/T2). Pinned by
- * [dev.carlos.ereader.data.ShelfRulesTest] so renaming an entry cannot silently change every stored
- * shelf's colour; the actual light/dark colours belong to the UI (M9/T4).
+ * The five presets are the user's Stitch reference's five (`design/bookshelves/code.html`: Terracota,
+ * Bosque, Miel, Ciruela, Cedro). [key] is the reference's own `data-palette` value and the stable
+ * stored value (`shelves.paletteKey` and the backup JSON, M9/T2) — never a colour — so the palette
+ * follows the light/dark app theme (M8) without touching a stored row. The English labels live in
+ * `res/values/strings.xml` (`shelf_palette_*`) and the light/dark colours in
+ * `ui/shelves/ShelfPaletteColors.kt`, because both are presentation the model does not own.
+ *
+ * Pinned by [dev.carlos.ereader.data.ShelfRulesTest] so renaming an entry cannot silently change
+ * every stored shelf's colour.
  */
 enum class ShelfPalette(val key: String) {
-    OAK("oak"),
-    WALNUT("walnut"),
+    TERRACOTTA("terracotta"),
     SAGE("sage"),
-    SLATE("slate"),
-    ROSE("rose"),
+    AMBER("amber"),
+    PLUM("plum"),
+    CEDAR("cedar"),
     ;
 
     companion object {
@@ -39,7 +45,7 @@ enum class ShelfPalette(val key: String) {
          * The palette an unknown or missing stored key resolves to (S2): an older/newer build's key or
          * a value edited by hand must render as a real shelf instead of crashing the screen.
          */
-        val DEFAULT: ShelfPalette = OAK
+        val DEFAULT: ShelfPalette = TERRACOTTA
     }
 }
 

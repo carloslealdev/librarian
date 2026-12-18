@@ -368,7 +368,7 @@ class ReadingBackupServiceTest {
             shelves = listOf(
                 // Deliberately out of id order: the export follows the shelf list's own order (creation
                 // day, then id), so two exports of one library are byte-identical.
-                ShelfEntity(id = 2, name = "To read", paletteKey = "rose", createdAtEpochDay = 20_601L),
+                ShelfEntity(id = 2, name = "To read", paletteKey = "plum", createdAtEpochDay = 20_601L),
                 ShelfEntity(id = 1, name = "Cozy Classics", paletteKey = "sage", createdAtEpochDay = 20_600L),
                 // An unknown stored palette key or display mode is exported as the value this build
                 // understands, the same way an unknown reading status is exported as "auto".
@@ -398,10 +398,10 @@ class ReadingBackupServiceTest {
                     ),
                 ),
                 // A shelf the user created and has not filled yet is user data too.
-                BackupShelf(name = "To read", paletteKey = "rose", createdAtEpochDay = 20_601L, books = emptyList()),
+                BackupShelf(name = "To read", paletteKey = "plum", createdAtEpochDay = 20_601L, books = emptyList()),
                 BackupShelf(
                     name = "Future",
-                    paletteKey = "oak",
+                    paletteKey = "terracotta",
                     createdAtEpochDay = 20_602L,
                     books = listOf(
                         BackupShelfBook(
@@ -439,7 +439,7 @@ class ReadingBackupServiceTest {
         val shelfDao = TestShelfDao(
             libraryBooks = { dao.books },
             operations = dao.operations,
-            shelves = listOf(ShelfEntity(id = 1, name = "Old Shelf", paletteKey = "oak", createdAtEpochDay = 1L)),
+            shelves = listOf(ShelfEntity(id = 1, name = "Old Shelf", paletteKey = "terracotta", createdAtEpochDay = 1L)),
             links = listOf(ShelfBookEntity(id = 1, shelfId = 1, bookId = "b2", displayMode = "SPINE")),
         )
         var transactions = 0
@@ -462,7 +462,7 @@ class ReadingBackupServiceTest {
                 ),
                 BackupShelf(
                     name = "To read",
-                    paletteKey = "walnut",
+                    paletteKey = "cedar",
                     createdAtEpochDay = 20_600L,
                     books = listOf(
                         BackupShelfBook(title = "The Hobbit", author = "J. R. R. Tolkien", format = "PDF", displayMode = "COVER"),
@@ -488,13 +488,13 @@ class ReadingBackupServiceTest {
                 "wipe-shelves",
                 "insert-shelf:Cozy Classics:sage:20590",
                 "insert-link:2:b1:SPINE",
-                "insert-shelf:To read:walnut:20600",
+                "insert-shelf:To read:cedar:20600",
                 "insert-link:3:b2:COVER",
             ),
             dao.operations,
         )
         assertEquals(listOf("Cozy Classics", "To read"), shelfDao.shelves.map { it.name })
-        assertEquals(listOf("sage", "walnut"), shelfDao.shelves.map { it.paletteKey })
+        assertEquals(listOf("sage", "cedar"), shelfDao.shelves.map { it.paletteKey })
         assertEquals(listOf("b1", "b2"), shelfDao.links.map { it.bookId })
         assertEquals(listOf("SPINE", "COVER"), shelfDao.links.map { it.displayMode })
         // …and the book count the dialog reports is still the reading-data plan's.
@@ -645,7 +645,7 @@ class ReadingBackupServiceTest {
             shelves = listOf(
                 BackupShelf(
                     name = "Twice",
-                    paletteKey = "oak",
+                    paletteKey = "terracotta",
                     createdAtEpochDay = 1L,
                     books = listOf(
                         BackupShelfBook(title = "Dune", author = "Frank Herbert", format = "EPUB", displayMode = "COVER"),

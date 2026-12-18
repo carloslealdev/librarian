@@ -7,6 +7,34 @@
     <string name="tab_bookshelves">Bookshelves</string>
     <string name="bookshelves_title">Bookshelves</string>
     <string name="bookshelves_empty">No shelves yet</string>
+    <!-- Bookshelves section (M9/T4, S1/S2). The section's own copy: creating a shelf asks for a name and a
+         preset palette (never a free colour picker), renaming reuses the same name rule, and deleting asks
+         first with the promise S3 makes — the books stay in the library, only the shelf goes. -->
+    <string name="bookshelves_new">New shelf</string>
+    <string name="shelves_empty_hint">Tap the + button to create your first shelf.</string>
+    <string name="shelves_shelf_empty">No books on this shelf yet.</string>
+    <string name="shelves_rename">Rename shelf</string>
+    <string name="shelves_delete">Delete shelf</string>
+    <string name="shelves_name_label">Shelf name</string>
+    <!-- The dialog's error copy when ShelfNameRules rejects a blank name (S2). -->
+    <string name="shelves_name_required">Enter a shelf name.</string>
+    <string name="shelves_palette_label">Palette</string>
+    <string name="shelves_create_title">New shelf</string>
+    <string name="shelves_create_confirm">Create</string>
+    <string name="shelves_rename_title">Rename shelf</string>
+    <string name="shelves_rename_confirm">Save</string>
+    <string name="shelves_cancel">Cancel</string>
+    <string name="shelves_delete_title">Delete shelf</string>
+    <string name="shelves_delete_message">“%1$s” will be deleted. The books on it stay in your library.</string>
+    <string name="shelves_delete_confirm">Delete</string>
+    <!-- The five preset palettes (M9/T4, S2), the user's Stitch reference names in English: Terracota,
+         Bosque, Miel, Ciruela, Cedro. The stored keys stay the reference's own (terracotta, sage, amber,
+         plum, cedar) in ShelfPalette; these labels are what the picker and the badge show. -->
+    <string name="shelf_palette_terracotta">Terracotta</string>
+    <string name="shelf_palette_sage">Forest</string>
+    <string name="shelf_palette_amber">Honey</string>
+    <string name="shelf_palette_plum">Plum</string>
+    <string name="shelf_palette_cedar">Cedar</string>
     <string name="switch_to_list">Switch to list layout</string>
     <string name="switch_to_grid">Switch to grid layout</string>
     <!-- The library bar's gear (M6/T12, S19): it replaced the T11 ⋮ menu, whose only entry was the backup

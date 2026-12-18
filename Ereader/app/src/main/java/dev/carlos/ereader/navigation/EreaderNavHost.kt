@@ -32,6 +32,7 @@ import dev.carlos.ereader.ui.reader.epub.EpubReaderScreen
 import dev.carlos.ereader.ui.reader.rememberBookSnapshot
 import dev.carlos.ereader.ui.settings.SettingsScreen
 import dev.carlos.ereader.ui.shelves.BookshelvesScreen
+import dev.carlos.ereader.ui.shelves.ShelvesViewModel
 import kotlinx.coroutines.launch
 
 /** Route table. Keeping it in one object prevents stringly-typed drift between call sites. */
@@ -74,6 +75,20 @@ fun EreaderNavHost() {
         },
     )
 
+    // M9/T4 (S1/S2): the Bookshelves section's state holder, created here above the NavHost for the same
+    // reason as the library's — one instance for the destination, so the chosen shelf survives a
+    // rotation and every dialog reads the same snapshot. Its writes go through the app graph's shelf
+    // repository.
+    val shelvesViewModel: ShelvesViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                ShelvesViewModel(
+                    repository = app.appContainer.shelfRepository,
+                )
+            }
+        },
+    )
+
     NavHost(navController = navController, startDestination = Routes.LIBRARY) {
         composable(Routes.LIBRARY) {
             // M9/T3 (S1): the bottom bar is hosted by the top-level destinations themselves, not by the
@@ -107,10 +122,26 @@ fun EreaderNavHost() {
             }
         }
         composable(Routes.BOOKSHELVES) {
-            // M9/T3 (S1): second top-level destination. T4 fills the screen; the bar lives here for the
-            // same reason as in the Library destination.
+            // M9/T3 (S1): second top-level destination. M9/T4 (S1/S2): the section renders one state
+            // snapshot and reports intents; the bar lives here for the same reason as in the Library
+            // destination.
             Column(modifier = Modifier.fillMaxSize()) {
                 BookshelvesScreen(
+                    uiState = shelvesViewModel.uiState.collectAsState().value,
+                    onSelectShelf = shelvesViewModel::selectShelf,
+                    onChangePalette = shelvesViewModel::changePalette,
+                    onOpenCreateDialog = shelvesViewModel::openCreateDialog,
+                    onDismissCreateDialog = shelvesViewModel::dismissCreateDialog,
+                    onCreateNameChange = shelvesViewModel::onCreateNameChange,
+                    onCreatePaletteChange = shelvesViewModel::onCreatePaletteChange,
+                    onConfirmCreate = shelvesViewModel::confirmCreate,
+                    onOpenRenameDialog = shelvesViewModel::openRenameDialog,
+                    onDismissRenameDialog = shelvesViewModel::dismissRenameDialog,
+                    onRenameNameChange = shelvesViewModel::onRenameNameChange,
+                    onConfirmRename = shelvesViewModel::confirmRename,
+                    onRequestDelete = shelvesViewModel::requestDelete,
+                    onDismissDelete = shelvesViewModel::dismissDelete,
+                    onConfirmDelete = shelvesViewModel::confirmDelete,
                     modifier = Modifier
                         .weight(1f)
                         .consumeWindowInsets(WindowInsets.navigationBars),

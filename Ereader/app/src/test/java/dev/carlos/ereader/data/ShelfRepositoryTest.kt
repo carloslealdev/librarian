@@ -59,14 +59,14 @@ class ShelfRepositoryTest {
         repository.createShelf(name = "Mystery", paletteKey = "neon", createdAtEpochDay = 20_701)
 
         assertTrue("the create never reached the DAO", dao.awaitEvents(1))
-        assertEquals(listOf("create:Mystery:oak:20701"), dao.recordedEvents())
+        assertEquals(listOf("create:Mystery:terracotta:20701"), dao.recordedEvents())
     }
 
     @Test
     fun `a blank shelf name is rejected and writes nothing`() {
         val repository = repository()
 
-        repository.createShelf(name = "   ", paletteKey = "oak", createdAtEpochDay = 20_702)
+        repository.createShelf(name = "   ", paletteKey = "terracotta", createdAtEpochDay = 20_702)
         repository.renameShelf(shelfId = 1, name = "\t\n")
 
         // Give the consumer a chance to drain anything that might have been queued.
@@ -90,13 +90,13 @@ class ShelfRepositoryTest {
     fun `changing the palette stores the canonical key`() {
         val repository = repository()
 
-        repository.changeShelfPalette(shelfId = 4, paletteKey = "rose")
+        repository.changeShelfPalette(shelfId = 4, paletteKey = "plum")
         repository.changeShelfPalette(shelfId = 4, paletteKey = "unknown-palette")
         repository.changeShelfPalette(shelfId = 4, paletteKey = null)
 
         assertTrue("the palette writes never reached the DAO", dao.awaitEvents(3))
         assertEquals(
-            listOf("palette:4:rose", "palette:4:oak", "palette:4:oak"),
+            listOf("palette:4:plum", "palette:4:terracotta", "palette:4:terracotta"),
             dao.recordedEvents(),
         )
     }
@@ -153,7 +153,7 @@ class ShelfRepositoryTest {
         val repository = repository()
         dao.failNextWrites(1)
 
-        repository.createShelf(name = "First", paletteKey = "oak", createdAtEpochDay = 1)
+        repository.createShelf(name = "First", paletteKey = "terracotta", createdAtEpochDay = 1)
         repository.createShelf(name = "Second", paletteKey = "sage", createdAtEpochDay = 2)
         repository.renameShelf(shelfId = 1, name = "Second Renamed")
 

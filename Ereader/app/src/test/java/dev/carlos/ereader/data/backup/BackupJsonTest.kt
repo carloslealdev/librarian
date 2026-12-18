@@ -197,7 +197,7 @@ class BackupJsonTest {
                 ),
             ),
             // A shelf the user created but has not put a book on yet is user data too.
-            BackupShelf(name = "To read", paletteKey = "rose", createdAtEpochDay = 20_600L, books = emptyList()),
+            BackupShelf(name = "To read", paletteKey = "plum", createdAtEpochDay = 20_600L, books = emptyList()),
         ),
     )
 
@@ -232,7 +232,7 @@ class BackupJsonTest {
         // Field names are a contract with every backup written to a device's storage; this pins the shape
         // instead of trusting the encoder to agree with itself.
         val json = """{"format":"ereader-backup","version":2,"exportedAtEpochDay":20612,"books":[],
-            "shelves":[{"name":"Classics","paletteKey":"walnut","createdAtEpochDay":20590,
+            "shelves":[{"name":"Classics","paletteKey":"cedar","createdAtEpochDay":20590,
             "books":[{"title":"Dune","author":"Frank Herbert","format":"EPUB","displayMode":"COVER"}]}]}"""
 
         assertEquals(
@@ -243,7 +243,7 @@ class BackupJsonTest {
                     shelves = listOf(
                         BackupShelf(
                             name = "Classics",
-                            paletteKey = "walnut",
+                            paletteKey = "cedar",
                             createdAtEpochDay = 20_590L,
                             books = listOf(
                                 BackupShelfBook(

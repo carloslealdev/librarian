@@ -24,10 +24,10 @@ class ShelfRulesTest {
         // Pinned on purpose: the key is what `shelves.paletteKey` stores (and what a backup carries),
         // so changing one would turn every existing shelf with that palette into the default.
         assertEquals(
-            listOf("oak", "walnut", "sage", "slate", "rose"),
+            listOf("terracotta", "sage", "amber", "plum", "cedar"),
             ShelfPalette.entries.map { it.key },
         )
-        assertEquals(ShelfPalette.OAK, ShelfPalette.DEFAULT)
+        assertEquals(ShelfPalette.TERRACOTTA, ShelfPalette.DEFAULT)
     }
 
     @Test
@@ -40,7 +40,9 @@ class ShelfRulesTest {
 
     @Test
     fun `an unknown or missing palette key falls back to the default palette`() {
-        listOf(null, "", "   ", "neon", "OAK", "oak ").forEach { stored ->
+        // The pre-reference keys ("oak", "walnut", "slate", "rose") are unknown now that the presets
+        // follow the user's reference; a row still carrying one must fall back, never crash.
+        listOf(null, "", "   ", "neon", "TERRACOTTA", "oak", "walnut", "slate", "rose", "sage ").forEach { stored ->
             assertEquals(
                 "stored palette key '$stored' must fall back instead of crashing",
                 ShelfPalette.DEFAULT,
